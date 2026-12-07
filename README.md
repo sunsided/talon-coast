@@ -1,3 +1,51 @@
-# helicopter
+# Talon Coast
 
-A procedural helicopter combat game built on game-toolkit and sillyecs.
+An attack-helicopter game over a procedural archipelago at dusk. Fly from the cockpit, from
+a chase camera or from a top-down arcade view; hunt radar stations, SAM sites, flak guns,
+bunkers, warships, fighters and helicopters with the gun, rockets and guided missiles. Or
+let the autopilot fly.
+
+Built on [game-toolkit](https://github.com/sunsided/game-toolkit) (wgpu, winit) and the
+[sillyecs](https://github.com/sunsided/sillyecs) archetype ECS. Every model, texture and
+sound is generated at start-up: the repository contains no asset files.
+
+## Running
+
+```sh
+cargo run --release                         # fly yourself
+cargo run --release -- --autoplay           # watch the autopilot
+cargo run --release -- --view cockpit       # start in the cockpit (also: chase, top)
+cargo run --release -- --help               # all options
+```
+
+| Input | Keyboard / mouse | Gamepad |
+|-------|------------------|---------|
+| Cyclic (pitch / roll) | W S A D | left stick |
+| Pedals (yaw) | Q E, ← → | right stick X |
+| Collective | R F, ↑ ↓ | right stick Y |
+| Gun | Space, left mouse | right trigger |
+| Rockets | X, right mouse | right bumper |
+| Missile | Z, middle mouse | left bumper |
+| Change view | C | Y |
+| Autopilot | P | X |
+| Top-down zoom | mouse wheel | |
+
+The game renders into a low-resolution canvas (640 × 360 by default, `--res` to change)
+that is scaled up with nearest-neighbour filtering. That gives the chunky pixel look and
+keeps it playable on weak or software GPUs.
+
+## Development
+
+```sh
+task ci      # fmt check, clippy (pedantic, warnings are errors), docs, tests
+task shots   # screenshot all three views with the autopilot flying
+```
+
+The simulation (`src/sim`) is headless and deterministic: tests fly the helicopter and run
+whole engagements without a GPU. `src/render` builds procedural meshes and draws them in a
+custom wgpu pass; `src/game.rs` ties input, the fixed-step clock and rendering together.
+See [docs/FEATURES.md](docs/FEATURES.md) for the feature checklist.
+
+## License
+
+EUPL-1.2

@@ -1,0 +1,37 @@
+version: "3"
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  run:
+    desc: Run the game (pass flags after --, e.g. `task run -- --autoplay`)
+    cmds:
+      - cargo run --release -- {{.CLI_ARGS}}
+
+  check:
+    desc: Format check, clippy (warnings are errors) and docs
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --all-targets -- -D warnings
+      - RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items
+
+  test:
+    desc: Run the headless test suite
+    cmds:
+      - cargo test
+
+  ci:
+    desc: Everything CI runs
+    cmds:
+      - task: check
+      - task: test
+
+  shots:
+    desc: Screenshot all three views with the autopilot flying (X11, works with a hidden window)
+    vars:
+      OUT: '{{.OUT | default "target/shots"}}'
+    cmds:
+      - mkdir -p {{.OUT}}
+      - for v in cockpit chase top; do env -u WAYLAND_DISPLAY cargo run --release -- --view $v --autoplay --warp {{.WARP | default "40"}} --shot-frame 20 --screenshot {{.OUT}}/$v.png; done

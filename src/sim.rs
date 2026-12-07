@@ -1,0 +1,501 @@
+//! The deterministic simulation: an ECS world stepped at a fixed rate.
+//!
+//! [`Sim::step`] runs one tick of [`DT`] seconds:
+//!
+//! ```mermaid
+//! flowchart LR
+//!     I[player controls] --> B[begin tick]
+//!     B --> C[Census] --> T[Think] --> F[Fly / Sail] --> W[Fire] --> P[Ballistics]
+//!     B --> X[Fade]
+//!     P --> E[resolve events]
+//!     X --> E
+//!     E --> L[event log for game, audio, missions]
+//! ```
+//!
+//! Nothing here touches the GPU, the window or the wall clock, so tests can fly whole
+//! missions headless and get the same result for the same seed.
+
+pub mod ai;
+pub mod autopilot;
+pub mod battlefield;
+pub mod census;
+pub mod components;
+pub mod controls;
+pub mod ecs_types;
+pub mod effects;
+pub mod flight;
+pub mod spawn;
+pub mod steering;
+pub mod weapons;
+
+sillyecs::include_ecs!(
+    /// The sillyecs-generated world, archetypes and system traits (from `ecs.yaml`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "sillyecs generates one parameter per component and state"
+    )]
+    pub mod ecs
+);
+
+use std::sync::Arc;
+
+use game_toolkit::prelude::game_toolkit_ecs::ChannelQueue;
+use glam::Vec3;
+use sillyecs::EntityId;
+
+use crate::sim::battlefield::{BattlefieldState, Contact, DT, Event};
+use crate::sim::components::{Mode, ParticleData, ParticleKind, TeamData, UnitKind};
+use crate::sim::controls::Controls;
+use crate::sim::ecs::{
+    ComponentAccess, ComponentAccessMut, CreateSystem, EntityAccess, MainWorld, MainWorldStates,
+    MotionComponent, NoOpPhaseEvents, ParticleComponent, PoseComponent, WorldCommand,
+    WorldUserCommand, WorldUserCommandHandler,
+};
+use crate::terrain::Terrain;
+
+/// Game-specific world commands: none, everything goes through [`Event`]s.
+type UserCommand = std::convert::Infallible;
+
+/// The concrete generated world type.
+pub type World = MainWorld<NoOpPhaseEvents, ChannelQueue<WorldCommand<UserCommand>>>;
+
+impl<E, Q> WorldUserCommandHandler for MainWorld<E, Q>
+where
+    Q: WorldUserCommand<UserCommand = UserCommand>,
+{
+    fn handle_user_command(&mut self, command: UserCommand) {
+        match command {}
+    }
+}
+
+/// Builds the stateful systems for [`MainWorld::new`].
+struct Systems;
+
+/// Implements [`CreateSystem`] for systems whose data is a unit struct.
+macro_rules! default_systems {
+    ($($system:ident => $data:ident),* $(,)?) => {
+        $(
+            impl CreateSystem<ecs::$system> for Systems {
+                fn create(&self) -> ecs::$system {
+                    ecs::$system::from(ecs_types::$data)
+                }
+            }
+        )*
+    };
+}
+
+default_systems!(
+    CensusSystem => CensusSystemData,
+    ThinkSystem => ThinkSystemData,
+    FlySystem => FlySystemData,
+    FireSystem => FireSystemData,
+    BallisticsSystem => BallisticsSystemData,
+    FadeSystem => FadeSystemData,
+);
+
+/// The whole simulation: world, entity bookkeeping and the last tick's events.
+pub struct Sim {
+    /// The ECS world.
+    world: World,
+    /// The player's gunship, `None` once it has been destroyed and removed.
+    pub player: Option<EntityId>,
+    /// Aircraft, ships and structures, in spawn order.
+    units: Vec<EntityId>,
+    /// Projectiles in flight.
+    shots: Vec<EntityId>,
+    /// Particles alive.
+    effects: Vec<EntityId>,
+    /// Ticks simulated so far.
+    pub tick: u64,
+    /// Events raised during the last [`Self::step`], for missions, audio and the HUD.
+    pub log: Vec<Event>,
+}
+
+/// Soft cap on live particles; bursts are thinned beyond it to protect slow machines.
+const MAX_EFFECTS: usize = 1500;
+
+impl Sim {
+    /// A world over `terrain` seeded with `seed`, with the player's gunship on its pad.
+    #[must_use]
+    pub fn new(terrain: Arc<Terrain>, seed: u64) -> Self {
+        let base = terrain.base_center;
+        let pad = Vec3::new(
+            base.x,
+            terrain.surface(base.x, base.y) + flight::SKID_HEIGHT,
+            base.y,
+        );
+        let states = MainWorldStates {
+            battlefield: BattlefieldState::new(terrain, seed),
+        };
+        let mut world = World::new(&Systems, states, ChannelQueue::new());
+        let player = spawn::aircraft(
+            &mut world,
+            UnitKind::Gunship,
+            TeamData::Blue,
+            pad,
+            0.6,
+            Mode::Player,
+        );
+
+        Self {
+            world,
+            player: Some(player),
+            units: vec![player],
+            shots: Vec::new(),
+            effects: Vec::new(),
+            tick: 0,
+            log: Vec::new(),
+        }
+    }
+
+    /// The shared state: terrain, contacts, alarm.
+    #[must_use]
+    pub fn battlefield(&self) -> &BattlefieldState {
+        &self.world.states.battlefield
+    }
+
+    /// Read access to entities for rendering and missions.
+    #[must_use]
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Aircraft, ships and structures, alive or wrecked.
+    #[must_use]
+    pub fn units(&self) -> &[EntityId] {
+        &self.units
+    }
+
+    /// Projectiles in flight.
+    #[must_use]
+    pub fn shots(&self) -> &[EntityId] {
+        &self.shots
+    }
+
+    /// Live particles.
+    #[must_use]
+    pub fn effects(&self) -> &[EntityId] {
+        &self.effects
+    }
+
+    /// Simulated seconds so far.
+    #[must_use]
+    pub fn time(&self) -> f64 {
+        self.battlefield().time
+    }
+
+    /// Spawns a unit of `kind` for `team` at `pos` (ground units snap to the surface).
+    pub fn spawn_unit(&mut self, kind: UnitKind, team: TeamData, pos: Vec3, yaw: f32) -> EntityId {
+        let terrain = Arc::clone(&self.world.states.battlefield.terrain);
+        let ground = terrain.surface(pos.x, pos.z);
+        let world = &mut self.world;
+        let id = match kind {
+            UnitKind::Gunship | UnitKind::Hind | UnitKind::Fighter => {
+                let p = Vec3::new(pos.x, pos.y.max(ground + 30.0), pos.z);
+                spawn::aircraft(world, kind, team, p, yaw, Mode::Patrol)
+            }
+            UnitKind::Frigate | UnitKind::PatrolBoat => {
+                let r = if kind == UnitKind::Frigate {
+                    420.0
+                } else {
+                    260.0
+                };
+                spawn::ship(world, kind, team, Vec3::new(pos.x, 0.0, pos.z), r)
+            }
+            _ => spawn::structure(world, kind, team, Vec3::new(pos.x, ground, pos.z), yaw),
+        };
+        self.units.push(id);
+        id
+    }
+
+    /// Advances the world by one fixed tick of [`DT`] seconds under the player's `controls`.
+    pub fn step(&mut self, controls: Controls) {
+        self.begin_tick(controls);
+        self.world.apply_system_phase_sim();
+        self.resolve_events();
+        self.tick += 1;
+    }
+
+    /// Resets per-tick state: clears contacts and events, feeds the player's input.
+    fn begin_tick(&mut self, controls: Controls) {
+        let bf = &mut self.world.states.battlefield;
+        bf.contacts.clear();
+        bf.events.clear();
+        bf.player = controls.sanitized();
+        bf.time += f64::from(DT);
+    }
+
+    /// Applies every event systems raised this tick, plus the events those cause
+    /// (a hit that destroys a unit raises an explosion, ...), then publishes them in
+    /// [`Self::log`].
+    fn resolve_events(&mut self) {
+        self.log.clear();
+        let mut queue = std::mem::take(&mut self.world.states.battlefield.events);
+        self.check_crashes(&mut queue);
+        let mut i = 0;
+        // Resolving can append follow-up events; the cap guards against feedback loops.
+        while i < queue.len() && i < 4096 {
+            let event = queue[i];
+            self.apply_event(event, &mut queue);
+            i += 1;
+        }
+
+        self.log = queue;
+    }
+
+    /// Applies one event, appending any consequences to `queue`.
+    fn apply_event(&mut self, event: Event, queue: &mut Vec<Event>) {
+        match event {
+            Event::Despawn(id) => self.despawn(id),
+            Event::Hit { target, damage, by } => self.damage(target, damage, by, queue),
+            Event::Explosion {
+                pos,
+                size,
+                damage,
+                by,
+            } => {
+                self.explode(pos, size, damage, by, queue);
+            }
+            Event::Particles {
+                kind,
+                pos,
+                vel,
+                count,
+                size,
+            } => self.emit(kind, pos, vel, count, size),
+            Event::Destroyed { id, pos, .. } => self.wreck(id, pos, queue),
+            Event::Shot(_) | Event::Fired { .. } => {}
+        }
+    }
+
+    /// Removes `id` from the world and from the bookkeeping lists.
+    fn despawn(&mut self, id: EntityId) {
+        if self.world.despawn_by_id(id).is_err() {
+            return;
+        }
+
+        for list in [&mut self.units, &mut self.shots, &mut self.effects] {
+            if let Some(i) = list.iter().position(|&e| e == id) {
+                list.remove(i);
+                break;
+            }
+        }
+
+        if self.player == Some(id) {
+            self.player = None;
+        }
+    }
+
+    /// Subtracts `damage` from `target`'s health; raises [`Event::Destroyed`] when it drops
+    /// to zero.
+    fn damage(&mut self, target: EntityId, damage: f32, by: TeamData, queue: &mut Vec<Event>) {
+        let contact = self.contact_now(target);
+        let Some(health) = self.world.get_health_component_mut(target) else {
+            return;
+        };
+        if !health.alive() {
+            return;
+        }
+
+        health.hp = (health.hp - damage).max(0.0);
+        if health.alive() {
+            return;
+        }
+
+        if let Some(c) = contact {
+            let _ = by;
+            queue.push(Event::Destroyed {
+                id: target,
+                kind: c.kind,
+                team: c.team,
+                pos: c.pos,
+            });
+        }
+    }
+
+    /// The contact record for `id` from the live components (not the tick's snapshot).
+    fn contact_now(&self, id: EntityId) -> Option<Contact> {
+        let team = **self.world.get_team_component(id)?;
+        let body = **self.world.get_body_component(id)?;
+        let pos = self.world.get_pose_component(id)?.pos;
+        let vel = self
+            .world
+            .get_motion_component(id)
+            .map_or(Vec3::ZERO, |m| m.vel);
+        let alive = self.world.get_health_component(id)?.alive();
+        Some(Contact {
+            id,
+            pos,
+            vel,
+            team,
+            kind: body.kind,
+            radius: body.radius,
+            alive,
+        })
+    }
+
+    /// Splash damage to every living unit of the other side within `size` metres, plus the
+    /// fireball and smoke.
+    fn explode(&mut self, pos: Vec3, size: f32, damage: f32, by: TeamData, queue: &mut Vec<Event>) {
+        let count = burst_count(size);
+        self.emit(ParticleKind::Flash, pos, Vec3::ZERO, 1, size * 1.6);
+        self.emit(ParticleKind::Fire, pos, Vec3::Y * 4.0, count, size * 0.5);
+        self.emit(
+            ParticleKind::Smoke,
+            pos,
+            Vec3::Y * 3.0,
+            count / 2,
+            size * 0.6,
+        );
+        if damage <= 0.0 {
+            return;
+        }
+
+        let victims: Vec<(EntityId, f32)> = self
+            .battlefield()
+            .contacts
+            .iter()
+            .filter(|c| c.alive && c.team != by)
+            .filter_map(|c| {
+                let d = (c.pos.distance(pos) - c.radius).max(0.0);
+                (d < size).then(|| (c.id, damage * (1.0 - d / size)))
+            })
+            .collect();
+        for (id, dmg) in victims {
+            self.damage(id, dmg, by, queue);
+        }
+    }
+
+    /// Turns a destroyed unit into a wreck: aircraft fall, ships sink, structures burn.
+    fn wreck(&mut self, id: EntityId, pos: Vec3, queue: &mut Vec<Event>) {
+        if let Some(brain) = self.world.get_brain_component_mut(id) {
+            brain.mode = Mode::Wrecked;
+            brain.controls = Controls::default();
+        }
+
+        queue.push(Event::Explosion {
+            pos,
+            size: 14.0,
+            damage: 0.0,
+            by: TeamData::Blue,
+        });
+        self.emit(ParticleKind::Debris, pos, Vec3::Y * 12.0, 14, 1.4);
+    }
+
+    /// Damages aircraft that hit the ground too hard and finishes off falling wrecks.
+    fn check_crashes(&mut self, queue: &mut Vec<Event>) {
+        for &id in &self.units {
+            let Some(e) = self.world.get_aircraft_entity(id) else {
+                continue;
+            };
+            let impact = e.pilot.impact;
+            if e.brain.mode == Mode::Wrecked && e.pilot.landed {
+                queue.push(Event::Explosion {
+                    pos: e.pose.pos,
+                    size: 18.0,
+                    damage: 0.0,
+                    by: TeamData::Blue,
+                });
+                queue.push(Event::Despawn(id));
+            } else if impact > 9.0 {
+                queue.push(Event::Hit {
+                    target: id,
+                    damage: (impact - 9.0) * 12.0,
+                    by: e.team.enemy(),
+                });
+            }
+        }
+    }
+
+    /// Spawns `count` particles of `kind` around `pos`, inheriting `vel` plus random spread.
+    fn emit(&mut self, kind: ParticleKind, pos: Vec3, vel: Vec3, count: u8, size: f32) {
+        let budget = MAX_EFFECTS.saturating_sub(self.effects.len());
+        for _ in 0..usize::from(count).min(budget) {
+            let id = self.spawn_particle(kind, pos, vel, size);
+            self.effects.push(id);
+        }
+    }
+
+    /// Spawns one particle with randomised spread, life and spin.
+    fn spawn_particle(&mut self, kind: ParticleKind, pos: Vec3, vel: Vec3, size: f32) -> EntityId {
+        let rng = &mut self.world.states.battlefield.rng;
+        let spread = Vec3::new(rng.signed(), rng.signed(), rng.signed());
+        let (speed, life) = match kind {
+            ParticleKind::Smoke => (3.0, rng.range(2.0, 4.5)),
+            ParticleKind::Fire => (size * 1.2 + 4.0, rng.range(0.5, 1.2)),
+            ParticleKind::Spark => (18.0, rng.range(0.15, 0.4)),
+            ParticleKind::Debris => (14.0, rng.range(1.2, 2.5)),
+            ParticleKind::Splash => (6.0, rng.range(0.6, 1.2)),
+            ParticleKind::Flash => (0.0, 0.18),
+        };
+        let particle = ParticleData {
+            kind,
+            age: 0.0,
+            life,
+            size: size * rng.range(0.7, 1.3),
+            spin: rng.f32(),
+        };
+        let p = pos + spread * size * 0.3;
+        let pose = PoseComponent::new(components::PoseData::at(p, 0.0));
+        let motion = MotionComponent::new(components::MotionData {
+            vel: vel + spread * speed,
+        });
+
+        self.world
+            .spawn_effect_with(pose, motion, ParticleComponent::new(particle))
+    }
+}
+
+/// Number of fire particles for an explosion of `size` metres: two per metre, 4 to 40.
+fn burst_count(size: f32) -> u8 {
+    let mut count = 4;
+    while count < 40 && f32::from(count) < size * 2.0 {
+        count += 2;
+    }
+
+    count
+}
+
+/// Seconds in one tick, re-exported for the game loop.
+pub const TICK: f32 = DT;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_spawns_on_the_pad_and_hovers_up() {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(terrain, 7);
+        let id = sim.player.expect("player");
+        let start = sim.world().get_pose_component(id).expect("pose").pos;
+        let up = Controls {
+            collective: 1.0,
+            ..Controls::default()
+        };
+        for _ in 0..180 {
+            sim.step(up);
+        }
+        let end = sim.world().get_pose_component(id).expect("pose").pos;
+        assert!(end.y > start.y + 20.0, "{start} -> {end}");
+        assert_eq!(sim.battlefield().contacts.len(), 1);
+    }
+
+    #[test]
+    fn explosions_spawn_particles_that_expire() {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(terrain, 7);
+        sim.world.states.battlefield.events.push(Event::Explosion {
+            pos: Vec3::new(0.0, 50.0, 0.0),
+            size: 10.0,
+            damage: 0.0,
+            by: TeamData::Blue,
+        });
+        sim.resolve_events();
+        assert_ne!(sim.effects().len(), 0);
+        for _ in 0..600 {
+            sim.step(Controls::default());
+        }
+        assert_eq!(sim.effects().len(), 0);
+    }
+}
