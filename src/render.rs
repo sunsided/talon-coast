@@ -7,6 +7,7 @@ pub mod hud;
 pub mod landscape;
 pub mod mesh;
 pub mod models;
+pub mod screens;
 
 use game_toolkit::prelude::Graphics;
 use glam::{Mat4, Quat, Vec2, Vec3};

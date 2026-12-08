@@ -17,7 +17,7 @@ use crate::sim::ecs::{
 #[must_use]
 pub fn max_health(kind: UnitKind) -> f32 {
     match kind {
-        UnitKind::Gunship => 160.0,
+        UnitKind::Gunship => 400.0,
         UnitKind::Hind => 120.0,
         UnitKind::Fighter => 60.0,
         UnitKind::Radar | UnitKind::Sam | UnitKind::Flak => 80.0,

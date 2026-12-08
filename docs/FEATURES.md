@@ -39,10 +39,10 @@ merged or open for review.
 
 ## Missions and autonomous play (PR 4)
 
-- [ ] Mission definitions with objectives, briefing, success and failure
-- [ ] Mission HUD: objectives, radar scope, target box, ammo
-- [ ] Autopilot flies missions on its own: navigates, attacks, evades
-- [ ] Title / mission select / debrief screens
+- [x] Mission definitions with objectives, briefing, success and failure
+- [x] Mission HUD: objectives, radar scope, target box, ammo
+- [x] Autopilot flies missions on its own: navigates, attacks, evades
+- [x] Title / mission select / debrief screens
 
 ## World and polish (PR 5)
 

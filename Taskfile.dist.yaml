@@ -29,9 +29,9 @@ tasks:
       - task: test
 
   shots:
-    desc: Screenshot all three views with the autopilot flying (X11, works with a hidden window)
+    desc: Screenshot all three views with the autopilot flying a mission (MISSION=1..4) (X11, works with a hidden window)
     vars:
       OUT: '{{.OUT | default "target/shots"}}'
     cmds:
       - mkdir -p {{.OUT}}
-      - for v in cockpit chase top; do env -u WAYLAND_DISPLAY cargo run --release -- --view $v --autoplay --warp {{.WARP | default "40"}} --shot-frame 20 --screenshot {{.OUT}}/$v.png; done
+      - for v in cockpit chase top; do env -u WAYLAND_DISPLAY cargo run --release -- --mission {{.MISSION | default "4"}} --view $v --autoplay --warp {{.WARP | default "40"}} --shot-frame 20 --screenshot {{.OUT}}/$v.png; done

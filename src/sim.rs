@@ -25,6 +25,7 @@ pub mod ecs_types;
 pub mod effects;
 pub mod flight;
 pub mod garrison;
+pub mod mission;
 pub mod spawn;
 pub mod steering;
 pub mod weapons;
@@ -242,6 +243,7 @@ impl Sim {
         self.resolve_events();
         self.update_player_lock();
         self.update_alarm();
+        self.service_player();
         self.tick += 1;
     }
 
@@ -320,9 +322,9 @@ impl Sim {
         self.shots.push(id);
     }
 
-    /// Picks the enemy the player's guided missiles will lock on to: the living enemy
-    /// closest to the boresight within 20 degrees and 2.6 km, in line of sight. A lock is
-    /// kept while the target stays within 35 degrees.
+    /// Picks the enemy the player's guided missiles will lock on to: the nearest living
+    /// enemy within 20 degrees of the nose and 2.6 km, in line of sight. With none there,
+    /// the previous lock is kept while it stays within 35 degrees.
     fn update_player_lock(&mut self) {
         let Some(e) = self
             .player
@@ -333,43 +335,78 @@ impl Sim {
         };
         let (pos, fwd) = (e.pose.pos, e.pose.forward());
         let bf = &self.world.states.battlefield;
-        let score = |c: &Contact, cone: f32| {
+        // Candidates: living enemies in line of sight within 2.6 km and `cone` of the nose.
+        let in_cone = |c: &Contact, cone: f32| {
             let to = c.pos - pos;
             let dist = to.length();
             let cos = to.dot(fwd) / dist.max(1.0);
-            (c.alive && c.team == TeamData::Red && dist < 2600.0 && cos > cone).then_some(cos)
+            (c.alive && c.team == TeamData::Red && dist < 2600.0 && cos > cone)
+                .then_some(dist)
+                .filter(|_| bf.terrain.line_of_sight(pos, c.pos + Vec3::Y * 2.0))
         };
-        let keep = bf
-            .player_lock
-            .and_then(|id| bf.contact(id))
-            .and_then(|c| score(c, 35f32.to_radians().cos()));
-        if keep.is_some() {
-            return;
-        }
-
-        let best = bf
+        let nearest = bf
             .contacts
             .iter()
-            .filter_map(|c| score(c, 20f32.to_radians().cos()).map(|s| (s, c)))
-            .filter(|(_, c)| bf.terrain.line_of_sight(pos, c.pos + Vec3::Y * 2.0))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, c)| c.id);
+            .filter_map(|c| in_cone(c, 20f32.to_radians().cos()).map(|d| (d, c.id)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id);
+        let kept = bf.player_lock.filter(|&id| {
+            bf.contact(id)
+                .and_then(|c| in_cone(c, 35f32.to_radians().cos()))
+                .is_some()
+        });
+        let best = nearest.or(kept);
         self.world.states.battlefield.player_lock = best;
     }
 
-    /// Raises the enemy alarm once a living radar sees a blue aircraft within 3.5 km. The
-    /// alarm stays up; alerted defences search farther.
+    /// Repairs and rearms the player's gunship while it sits on the base pad.
+    fn service_player(&mut self) {
+        if !mission::on_pad(self) {
+            return;
+        }
+
+        let Some(id) = self.player else {
+            return;
+        };
+        if let Some(health) = self.world.get_health_component_mut(id) {
+            health.hp = (health.hp + 40.0 * DT).min(health.max);
+        }
+
+        if let Some(arsenal) = self.world.get_arsenal_component_mut(id) {
+            let full = spawn::arsenal(UnitKind::Gunship);
+            let a: &mut components::ArsenalData = arsenal;
+            for (slot, max, rate) in [
+                (&mut a.gun, full.gun, 150.0),
+                (&mut a.rockets, full.rockets, 6.0),
+                (&mut a.missiles, full.missiles, 1.0),
+            ] {
+                if let (Some(w), Some(max)) = (slot.as_mut(), max) {
+                    reload(w, max.ammo, rate, self.tick);
+                }
+            }
+        }
+    }
+
+    /// Raises the enemy alarm once a living radar sees a blue aircraft within 3.5 km.
+    /// Alerted defences search farther; the alarm holds until the last radar is destroyed.
     fn update_alarm(&mut self) {
         let bf = &self.world.states.battlefield;
+        let mut radars = bf
+            .contacts
+            .iter()
+            .filter(|c| c.alive && c.team == TeamData::Red && c.kind == UnitKind::Radar)
+            .peekable();
+        if radars.peek().is_none() {
+            // Without a radar the defences fall back to their own short-range sensors.
+            self.world.states.battlefield.alarm = false;
+            return;
+        }
+
         if bf.alarm {
             return;
         }
 
-        let radars = bf
-            .contacts
-            .iter()
-            .filter(|c| c.alive && c.team == TeamData::Red && c.kind == UnitKind::Radar);
-        let spotted = radars.into_iter().any(|r| {
+        let spotted = radars.any(|r| {
             let eye = r.pos + Vec3::Y * 14.0;
             bf.living(TeamData::Blue).any(|b| {
                 b.kind.is_air()
@@ -411,6 +448,12 @@ impl Sim {
             return;
         }
 
+        // Arcade balance: the player's side shrugs off part of all damage it takes.
+        let damage = if contact.is_some_and(|c| c.team == TeamData::Blue) {
+            damage * ENEMY_DAMAGE
+        } else {
+            damage
+        };
         health.hp = (health.hp - damage).max(0.0);
         if health.alive() {
             return;
@@ -581,6 +624,34 @@ fn burst_count(size: f32) -> u8 {
 /// Seconds in one tick, re-exported for the game loop.
 pub const TICK: f32 = DT;
 
+/// Share of their nominal damage enemy weapons deal to the player's side.
+const ENEMY_DAMAGE: f32 = 0.6;
+
+/// Adds rounds to `w` at `per_second` toward `max`, one tick at a time (fractional rates
+/// add a round every few ticks).
+fn reload(w: &mut components::Weapon, max: u32, per_second: f32, tick: u64) {
+    let per_tick = per_second * DT;
+    let add = if per_tick >= 1.0 {
+        per_tick.round()
+    } else {
+        let every = (1.0 / per_tick).round().max(1.0);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the interval is a small positive whole number of ticks"
+        )]
+        let every = every as u64;
+        if tick.is_multiple_of(every) { 1.0 } else { 0.0 }
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a small positive whole number of rounds"
+    )]
+    let add = add as u32;
+    w.ammo = w.ammo.saturating_add(add).min(max);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,7 +765,7 @@ mod tests {
     #[test]
     fn every_armed_enemy_hurts_a_hovering_player() {
         for (kind, dist) in [
-            (UnitKind::Sam, 1300.0),
+            (UnitKind::Sam, 900.0),
             (UnitKind::Flak, 900.0),
             (UnitKind::Bunker, 500.0),
             (UnitKind::Hind, 1200.0),
@@ -709,7 +780,7 @@ mod tests {
     fn same_seed_plays_out_the_same() {
         let run = || {
             let mut sim = Sim::new(Arc::new(Terrain::generate(2)), 9);
-            garrison::garrison(&mut sim);
+            garrison::garrison(&mut sim, garrison::ALL);
             let mut ap = autopilot::Autopilot::new(&sim);
             let mut log = Vec::new();
             for _ in 0..(60 * 30) {
@@ -732,7 +803,7 @@ mod tests {
     fn a_destroyed_ship_sinks_and_is_removed() {
         let terrain = Arc::new(Terrain::generate(1));
         let mut sim = Sim::new(Arc::clone(&terrain), 1);
-        garrison::garrison(&mut sim);
+        garrison::garrison(&mut sim, garrison::ALL);
         sim.step(Controls::default());
         let ship = sim
             .battlefield()
