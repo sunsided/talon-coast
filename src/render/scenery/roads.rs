@@ -282,5 +282,11 @@ mod tests {
         let d = shore_distance(&[false, false, true, false]);
         assert_eq!(d, vec![2.0 * STEP, STEP, 0.0, STEP]);
         assert!(shore_distance(&[false]).iter().all(|d| d.is_infinite()));
+        let tail = shore_distance(&[true, false, false]);
+        assert_eq!(
+            tail,
+            vec![0.0, STEP, 2.0 * STEP],
+            "a dry tail ramps away from the shore"
+        );
     }
 }
