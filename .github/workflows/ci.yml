@@ -32,6 +32,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
 
@@ -45,6 +46,10 @@ jobs:
       # input handling, not the renderer.
       - name: Test
         run: cargo test --locked
+
+      # The browser build (trunk) compiles the same crate for wasm32.
+      - name: Web build
+        run: cargo clippy --target wasm32-unknown-unknown --locked -- -D warnings
 
       - name: Docs
         run: cargo doc --no-deps --document-private-items --locked

@@ -29,6 +29,9 @@ fn main() -> Result<()> {
         virtual_resolution: Some(resolution),
         scale_mode: ScaleMode::Fit,
         vsync,
+        // The game generates everything it shows, so the web build has no assets to fetch.
+        web_preload: Some(Vec::new()),
+        canvas_id: Some("game".into()),
         ..Default::default()
     })
 }

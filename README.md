@@ -57,6 +57,21 @@ keeps it playable on weak or software GPUs. When the frame rate stays below 24 f
 trees over a shorter range, down to none. On a software renderer (llvmpipe) it runs at
 about 30 fps.
 
+### In the browser
+
+The same crate builds for the web with [trunk](https://trunkrs.dev). It uses WebGPU where
+the browser has it and falls back to WebGL2:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+trunk serve --release        # http://127.0.0.1:8080, or `task web`
+trunk build --release        # static files in dist/, or `task web:build`
+```
+
+Sound starts after the first key press or click (a browser rule). The command-line options
+are native only.
+
 ## Development
 
 ```sh

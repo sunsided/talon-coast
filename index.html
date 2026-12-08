@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Talon Coast</title>
+    <link rel="icon" href="data:,">
+    <link data-trunk rel="rust" data-bin="talon-coast">
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      /* winit sizes the canvas inline from the window size; fill the page instead. */
+      canvas { display: block; width: 100vw !important; height: 100vh !important; outline: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+  </body>
+</html>

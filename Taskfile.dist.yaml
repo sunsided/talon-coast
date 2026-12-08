@@ -28,6 +28,16 @@ tasks:
       - task: check
       - task: test
 
+  web:
+    desc: Serve the browser build with live reload (needs trunk and the wasm32-unknown-unknown target)
+    cmds:
+      - trunk serve --release
+
+  web:build:
+    desc: Build the browser version into dist/
+    cmds:
+      - trunk build --release
+
   shots:
     desc: Screenshot all three views with the autopilot flying a mission (MISSION=1..4) (X11, works with a hidden window)
     vars:
