@@ -116,7 +116,7 @@ fn think(me: &Me<'_>, brain: &mut BrainData, bf: &BattlefieldState) {
 /// Detection range of a unit kind in metres; radar alarm extends it.
 fn detection(kind: UnitKind, alarm: bool) -> f32 {
     let (quiet, alerted) = match kind {
-        UnitKind::Sam => (1800.0, 2600.0),
+        UnitKind::Sam => (1000.0, 2600.0),
         UnitKind::Flak => (1300.0, 1700.0),
         UnitKind::Frigate => (2200.0, 2800.0),
         UnitKind::Hind => (1400.0, 2400.0),
@@ -175,7 +175,10 @@ fn triggers(me: &Me<'_>, brain: &mut BrainData, t: &Contact, time: f64) {
     };
     let c = &mut brain.controls;
     c.gun = brain.lock > GUN_LOCK && aligned && in_range(me.arsenal.gun) && burst(me, time);
-    c.rockets = brain.lock > GUN_LOCK * 2.0 && aligned && in_range(me.arsenal.rockets);
+    c.rockets = brain.lock > GUN_LOCK * 2.0
+        && aligned
+        && in_range(me.arsenal.rockets)
+        && burst(me, time + 1.5);
     let guided = me
         .arsenal
         .missiles

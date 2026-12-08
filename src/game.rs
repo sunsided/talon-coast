@@ -58,7 +58,7 @@ impl Game for TalonCoast {
         let terrain = Arc::new(Terrain::generate(seed));
         let mut sim = Sim::new(Arc::clone(&terrain), options.seed);
         sim.spawn_range();
-        crate::sim::garrison::garrison(&mut sim);
+        crate::sim::garrison::garrison(&mut sim, crate::sim::garrison::ALL);
         let mut renderer = Renderer::new(&ctx.gfx, &terrain);
         if !options.dither {
             renderer.posterize = 0.0;

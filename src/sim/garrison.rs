@@ -17,42 +17,56 @@ const FRIGATE_LOOP: f32 = 420.0;
 /// Patrol circle radius of a patrol boat in metres (matches [`Sim::spawn_unit`]).
 const BOAT_LOOP: f32 = 260.0;
 
-/// Spawns the full enemy garrison around the city.
-pub fn garrison(sim: &mut Sim) {
+/// Every kind the garrison can field.
+pub const ALL: &[UnitKind] = &[
+    UnitKind::Radar,
+    UnitKind::Sam,
+    UnitKind::Flak,
+    UnitKind::Bunker,
+    UnitKind::Depot,
+    UnitKind::Frigate,
+    UnitKind::PatrolBoat,
+    UnitKind::Hind,
+    UnitKind::Fighter,
+];
+
+/// Spawns the units of the enemy garrison whose kind is in `forces`.
+pub fn garrison(sim: &mut Sim, forces: &[UnitKind]) {
     let terrain = std::sync::Arc::clone(&sim.battlefield().terrain);
     let t = &*terrain;
     let city = t.city_center;
     let to_base = (t.base_center - city).normalize_or(Vec2::X);
-    let mut put = |kind, p: Vec2| {
-        sim.spawn_unit(
-            kind,
-            TeamData::Red,
-            Vec3::new(p.x, 0.0, p.y),
-            angle(to_base),
-        );
+    let mut put = |kind, p: Vec2, height: f32| {
+        if forces.contains(&kind) {
+            let at = Vec3::new(p.x, t.surface(p.x, p.y) + height, p.y);
+            sim.spawn_unit(kind, TeamData::Red, at, angle(to_base));
+        }
     };
 
-    put(UnitKind::Radar, radar_site(t));
+    put(UnitKind::Radar, radar_site(t), 0.0);
     for deg in [130.0, 180.0, 230.0] {
         put(
             UnitKind::Sam,
             land_toward(t, city, rotate(to_base, deg), 520.0),
+            0.0,
         );
     }
     for deg in [45.0, 135.0, 225.0, 315.0] {
         put(
             UnitKind::Flak,
             land_toward(t, city, rotate(to_base, deg), 300.0),
+            0.0,
         );
     }
     for deg in [-28.0, 0.0, 28.0] {
         put(
             UnitKind::Bunker,
             land_toward(t, city, rotate(to_base, deg), 620.0),
+            0.0,
         );
     }
     for deg in [90.0, 270.0] {
-        put(UnitKind::Depot, city + rotate(to_base, deg) * 140.0);
+        put(UnitKind::Depot, city + rotate(to_base, deg) * 140.0, 0.0);
     }
     for (kind, near, far, loop_r) in [
         (UnitKind::Frigate, 1400.0, 2800.0, FRIGATE_LOOP),
@@ -60,7 +74,7 @@ pub fn garrison(sim: &mut Sim) {
         (UnitKind::PatrolBoat, 1500.0, 2600.0, BOAT_LOOP),
     ] {
         if let Some(p) = sea_spot(t, city, near, far, loop_r) {
-            put(kind, p);
+            put(kind, p, 0.0);
         }
     }
 
@@ -69,14 +83,7 @@ pub fn garrison(sim: &mut Sim) {
         (UnitKind::Hind, rotate(to_base, -60.0) * 350.0, 80.0),
         (UnitKind::Fighter, rotate(to_base, 180.0) * 1500.0, 450.0),
     ] {
-        let p = city + offset;
-        let ground = t.surface(p.x, p.y);
-        sim.spawn_unit(
-            kind,
-            TeamData::Red,
-            Vec3::new(p.x, ground + height, p.y),
-            angle(to_base),
-        );
+        put(kind, city + offset, height);
     }
 }
 
@@ -136,7 +143,7 @@ mod tests {
     #[test]
     fn garrison_fields_every_unit_kind_on_suitable_ground() {
         let mut sim = Sim::new(Arc::new(Terrain::generate(1)), 1);
-        garrison(&mut sim);
+        garrison(&mut sim, ALL);
         sim.step(crate::sim::controls::Controls::default());
         let bf = sim.battlefield();
         for kind in [

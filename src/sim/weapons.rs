@@ -297,8 +297,9 @@ fn fire(shooter: &Shooter<'_>, weapon: &mut Weapon, bf: &mut BattlefieldState) {
         // Missiles leave the rail along the nose (or straight up from a launcher) and turn.
         launch_direction(shooter, bf)
     } else {
-        // AI machine gunners are deliberately less precise than the player's fire control.
-        let sloppy = shooter.brain.mode != Mode::Player && weapon.kind == WeaponKind::Gatling;
+        // AI gunners are deliberately less precise than the player's fire control.
+        let sloppy = shooter.brain.mode != Mode::Player
+            && matches!(weapon.kind, WeaponKind::Gatling | WeaponKind::Rockets);
         let spread = if sloppy { s.spread * 3.0 } else { s.spread };
         jitter(
             aim(shooter.pose, shooter.brain, from, weapon.kind, bf),
@@ -380,7 +381,8 @@ fn guide(p: &ProjectileData, s: &Spec, pos: Vec3, vel: &mut Vec3, bf: &Battlefie
     }
 
     let speed = (vel.length() + s.speed * 0.9 * DT).min(s.speed);
-    let Some(t) = p.target.and_then(|id| bf.contact(id)).filter(|c| c.alive) else {
+    let tracked = |c: &&Contact| c.alive && !lost_in_clutter(p.kind, c, bf);
+    let Some(t) = p.target.and_then(|id| bf.contact(id)).filter(tracked) else {
         *vel = vel.normalize_or(Vec3::Y) * speed;
         return;
     };
@@ -394,6 +396,13 @@ fn guide(p: &ProjectileData, s: &Spec, pos: Vec3, vel: &mut Vec3, bf: &Battlefie
         have.lerp(want, max_turn / angle).normalize_or(want)
     };
     *vel = dir * speed;
+}
+
+/// Whether an anti-aircraft seeker loses `c` against the ground: radar and heat seekers
+/// cannot pick a helicopter out of the clutter below about 10 m.
+fn lost_in_clutter(kind: WeaponKind, c: &Contact, bf: &BattlefieldState) -> bool {
+    let anti_air = matches!(kind, WeaponKind::SamMissile | WeaponKind::AirMissile);
+    anti_air && c.pos.y - bf.terrain.surface(c.pos.x, c.pos.z) < 10.0
 }
 
 /// What a projectile ran into this tick.
