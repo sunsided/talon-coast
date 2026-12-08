@@ -402,6 +402,7 @@ mod tests {
         let base = sim.battlefield().terrain.base_center;
         let mut ap = Autopilot::new(&sim);
         ap.set_task(Task::Destroy(&[UnitKind::Depot]));
+        // One minute at 60 ticks a second: long enough to cross the ridge to the range.
         for _ in 0..(60 * 60) {
             let c = ap.controls(&sim);
             sim.step(c);
