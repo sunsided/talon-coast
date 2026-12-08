@@ -240,6 +240,8 @@ impl Sim {
             i += 1;
         }
 
+        // Publish only what was applied, so listeners never react to dropped events.
+        queue.truncate(i);
         self.log = queue;
     }
 
