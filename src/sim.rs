@@ -162,7 +162,8 @@ impl Sim {
         &self.shots
     }
 
-    /// Whether an enemy guided missile is homing on the player's gunship.
+    /// Whether an enemy guided missile is homing on the player's gunship. Every shot
+    /// records its shooter's target, so unguided rounds are filtered out by kind.
     #[must_use]
     pub fn incoming_missile(&self) -> bool {
         let Some(player) = self.player else {
@@ -171,7 +172,10 @@ impl Sim {
 
         self.shots.iter().any(|&id| {
             self.world.get_shot_entity(id).is_some_and(|s| {
-                s.projectile.team == TeamData::Red && s.projectile.target == Some(player)
+                let p = s.projectile;
+                p.team == TeamData::Red
+                    && p.target == Some(player)
+                    && weapons::spec(p.kind).turn > 0.0
             })
         })
     }
