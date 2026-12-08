@@ -3,7 +3,9 @@
 //! The helicopter model tilts the body toward the cyclic and points rotor thrust along the
 //! body's up axis, so pushing the nose down trades lift for forward acceleration, as in
 //! the real thing. Thrust is compensated for tilt so a centred collective holds altitude;
-//! drag caps the speed. Jets fly at their throttle-set airspeed along their nose and turn by
+//! drag caps the speed. The player's gunship adds two arcade aids: an extra push along its
+//! lean, and a brake when it leans against its motion, so it stops and reverses in a
+//! second or two instead of coasting. Jets fly at their throttle-set airspeed along their nose and turn by
 //! banking.
 
 use glam::Vec3;
@@ -43,17 +45,27 @@ pub struct Rotorcraft {
     pub drag: f32,
     /// Vertical drag coefficient (per second); damps climbs and sinks.
     pub vertical_drag: f32,
+    /// How fast the collective follows its control, per second.
+    pub spool: f32,
+    /// Arcade push along the body's lean, in m/s² per unit of lean; zero for realism.
+    pub assist: f32,
+    /// Extra horizontal drag (per second) while the body leans against its motion; zero
+    /// for realism.
+    pub brake: f32,
 }
 
 /// The player's nimble gunship.
 pub const GUNSHIP: Rotorcraft = Rotorcraft {
-    max_pitch: 0.42,
+    max_pitch: 0.45,
     max_roll: 0.55,
-    agility: 3.2,
-    yaw_rate: 1.5,
-    climb: 1.1,
-    drag: 0.085,
-    vertical_drag: 0.65,
+    agility: 6.0,
+    yaw_rate: 2.2,
+    climb: 1.4,
+    drag: 0.17,
+    vertical_drag: 0.75,
+    spool: 9.0,
+    assist: 12.0,
+    brake: 1.2,
 };
 
 /// The heavier enemy assault helicopter.
@@ -65,6 +77,9 @@ pub const HIND: Rotorcraft = Rotorcraft {
     climb: 0.8,
     drag: 0.1,
     vertical_drag: 0.7,
+    spool: 4.0,
+    assist: 0.0,
+    brake: 0.0,
 };
 
 /// Advances a helicopter by one tick of `dt` seconds under `controls`.
@@ -78,7 +93,7 @@ pub fn fly_rotorcraft(
     let (pose, motion, pilot) = state;
     let c = controls.sanitized();
     steer_body(model, pose, &c, pilot.landed, dt);
-    pilot.collective += (c.collective - pilot.collective) * (4.0 * dt).min(1.0);
+    pilot.collective += (c.collective - pilot.collective) * (model.spool * dt).min(1.0);
     pilot.rotor = (pilot.rotor + dt * 38.0) % std::f32::consts::TAU;
     motion.vel += rotor_acceleration(model, pose, motion.vel, pilot.collective) * dt;
     pose.pos += motion.vel * dt;
@@ -117,7 +132,16 @@ fn rotor_acceleration(model: &Rotorcraft, pose: &PoseData, vel: Vec3, collective
         vel.z * model.drag,
     );
 
-    up * thrust - Vec3::Y * GRAVITY - drag
+    up * thrust - Vec3::Y * GRAVITY - drag + arcade_aids(model, up, vel)
+}
+
+/// The arcade push along the lean (`up`'s horizontal part) and the brake against motion
+/// that the lean opposes.
+fn arcade_aids(model: &Rotorcraft, up: Vec3, vel: Vec3) -> Vec3 {
+    let lean = Vec3::new(up.x, 0.0, up.z);
+    let flat = Vec3::new(vel.x, 0.0, vel.z);
+    let against = -lean.normalize_or_zero().dot(flat.normalize_or_zero());
+    lean * model.assist - flat * model.brake * against.max(0.0)
 }
 
 /// Keeps an aircraft above the surface (ground or sea), recording the landing and the
@@ -313,6 +337,35 @@ mod tests {
         assert!(motion.vel.z < -40.0, "too slow: {:?}", motion.vel);
         assert!(pose.pos.y > 150.0);
         assert!(pose.pos.is_finite());
+    }
+
+    #[test]
+    fn full_back_cyclic_reverses_a_dash_within_two_seconds() {
+        let terrain = Terrain::generate(1);
+        let mut pose = PoseData::at(Vec3::new(-2900.0, 200.0, -2900.0), 0.0);
+        let mut motion = MotionData::default();
+        let mut pilot = PilotData::default();
+        let mut fly = |pitch: f32, secs: f32| {
+            let c = Controls {
+                pitch,
+                ..Controls::default()
+            };
+            let mut t = 0.0;
+            while t < secs {
+                fly_rotorcraft(
+                    &GUNSHIP,
+                    (&mut pose, &mut motion, &mut pilot),
+                    &c,
+                    &terrain,
+                    DT,
+                );
+                t += DT;
+            }
+
+            motion.vel.z
+        };
+        assert!(fly(1.0, 15.0) < -40.0, "no dash to reverse");
+        assert!(fly(-1.0, 2.0) > 0.0, "still flying forward after 2 s");
     }
 
     #[test]
