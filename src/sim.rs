@@ -47,7 +47,7 @@ use sillyecs::EntityId;
 
 use crate::sim::battlefield::{BattlefieldState, Contact, DT, Event, ShotSpec};
 use crate::sim::components::{
-    Mode, ParticleData, ParticleKind, ProjectileData, TeamData, UnitKind,
+    BrainData, Mode, ParticleData, ParticleKind, ProjectileData, TeamData, UnitKind,
 };
 use crate::sim::controls::Controls;
 use crate::sim::ecs::{
@@ -160,6 +160,38 @@ impl Sim {
     #[must_use]
     pub fn shots(&self) -> &[EntityId] {
         &self.shots
+    }
+
+    /// Whether an enemy guided missile is homing on the player's gunship.
+    #[must_use]
+    pub fn incoming_missile(&self) -> bool {
+        let Some(player) = self.player else {
+            return false;
+        };
+
+        self.shots.iter().any(|&id| {
+            self.world.get_shot_entity(id).is_some_and(|s| {
+                s.projectile.team == TeamData::Red && s.projectile.target == Some(player)
+            })
+        })
+    }
+
+    /// Whether an enemy unit is tracking the player's gunship, the warning that it may
+    /// open fire or launch.
+    #[must_use]
+    pub fn locked_on(&self) -> bool {
+        let Some(player) = self.player else {
+            return false;
+        };
+
+        let tracking = |b: &BrainData| b.mode != Mode::Wrecked && b.target == Some(player);
+        let w = &self.world;
+        self.units.iter().any(|&id| {
+            w.get_aircraft_entity(id).is_some_and(|e| tracking(e.brain))
+                || w.get_structure_entity(id)
+                    .is_some_and(|e| tracking(e.brain))
+                || w.get_ship_entity(id).is_some_and(|e| tracking(e.brain))
+        })
     }
 
     /// Live particles.
@@ -834,5 +866,22 @@ mod tests {
             sim.world().get_ship_entity(ship).is_none(),
             "wreck still afloat"
         );
+    }
+
+    #[test]
+    fn enemies_lock_on_to_a_gunship_that_attacks_them() {
+        use crate::sim::autopilot::{Autopilot, Task};
+        use crate::sim::mission::Sortie;
+
+        let (mut sim, _) = Sortie::start(Arc::new(Terrain::generate(1)), 1, 1);
+        assert!(!sim.locked_on() && !sim.incoming_missile());
+        let mut ap = Autopilot::new(&sim);
+        ap.set_task(Task::Destroy(&[UnitKind::Radar]));
+        let locked = (0..60 * 180).any(|_| {
+            let c = ap.controls(&sim);
+            sim.step(c);
+            sim.locked_on()
+        });
+        assert!(locked, "nothing ever tracked the gunship");
     }
 }

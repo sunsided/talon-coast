@@ -79,7 +79,7 @@ impl TalonCoast {
             me: top.then(|| me(cam, e.pose, size)).flatten(),
             goal: if top { self.goal(cam, size, pos) } else { None },
             blips: self.blips(pos, e.pose.yaw),
-            missile_warning: self.incoming_missile() && self.sim.tick % 30 < 18,
+            missile_warning: self.sim.incoming_missile() && self.sim.tick % 30 < 18,
             alarm: bf.alarm,
             pose: **e.pose,
             speed: glam::Vec2::new(vel.x, vel.z).length(),
@@ -158,16 +158,6 @@ impl TalonCoast {
             Some(Objective::Destroy(_, kinds)) => kinds,
             _ => &[],
         }
-    }
-
-    /// Whether an enemy guided missile is homing on the player.
-    fn incoming_missile(&self) -> bool {
-        let world = self.sim.world();
-        self.sim.shots().iter().any(|&id| {
-            world.get_shot_entity(id).is_some_and(|s| {
-                s.projectile.team == TeamData::Red && s.projectile.target == self.sim.player
-            })
-        })
     }
 
     /// Enemies around the player for the radar scope, objective targets marked.
