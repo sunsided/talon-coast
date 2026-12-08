@@ -8,7 +8,7 @@ use glam::{Mat4, Vec2, Vec3};
 
 use crate::noise::{fbm, hash2, unit};
 use crate::render::mesh::{MeshBuilder, Rgba, hex, mix};
-use crate::terrain::{HALF, Terrain, Zone};
+use crate::terrain::{HALF, Terrain, WORLD_SIZE, Zone};
 
 /// Spacing of the city's lot grid in metres.
 const LOT: f32 = 26.0;
@@ -21,6 +21,12 @@ const BUILDING_CLEARANCE: f32 = 40.0;
 
 /// Spacing of the tree placement grid in metres.
 const TREE_STEP: f32 = 17.0;
+
+/// Tree patches along one edge of the map; each patch is culled on its own.
+const PATCHES: usize = 8;
+
+/// [`PATCHES`] as a float.
+const PATCH_COUNT: f32 = 8.0;
 
 /// Distance in metres that trees keep from unit sites.
 const TREE_CLEARANCE: f32 = 28.0;
@@ -35,8 +41,10 @@ const SEED: u32 = 0x0005_ce4e;
 pub struct Scenery {
     /// City and base buildings, drawn with procedural windows.
     pub buildings: MeshBuilder,
-    /// Streets, trees and the helipad, sun lit.
+    /// Streets and the helipad, sun lit.
     pub props: MeshBuilder,
+    /// Trees in square patches with their centres, for distance culling.
+    pub trees: Vec<(MeshBuilder, Vec2)>,
     /// Self-lit landing lights.
     pub lights: MeshBuilder,
 }
@@ -47,10 +55,11 @@ pub fn build(terrain: &Terrain, sites: &[Vec2]) -> Scenery {
     let mut s = Scenery {
         buildings: MeshBuilder::new(),
         props: MeshBuilder::new(),
+        trees: Vec::new(),
         lights: MeshBuilder::new(),
     };
     city(terrain, sites, &mut s);
-    trees(terrain, sites, &mut s.props);
+    s.trees = trees(terrain, sites);
     base(terrain, &mut s);
     s
 }
@@ -146,7 +155,14 @@ fn building(t: &Terrain, center: Vec2, ix: i32, iz: i32, mesh: &mut MeshBuilder)
 
 /// Scatters trees over natural ground in clumps, away from units, the base and steep
 /// slopes.
-fn trees(t: &Terrain, sites: &[Vec2], mesh: &mut MeshBuilder) {
+fn trees(t: &Terrain, sites: &[Vec2]) -> Vec<(MeshBuilder, Vec2)> {
+    let size = WORLD_SIZE / PATCH_COUNT;
+    let mut patches: Vec<(MeshBuilder, Vec2)> = (0..64)
+        .map(|k| {
+            let cell = lattice(k % 8, k / 8);
+            (MeshBuilder::new(), (cell + 0.5) * size - HALF)
+        })
+        .collect();
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the map is a few hundred tree steps across"
@@ -157,10 +173,23 @@ fn trees(t: &Terrain, sites: &[Vec2], mesh: &mut MeshBuilder) {
             let jitter = Vec2::new(rand(ix, iz, 7), rand(ix, iz, 8)) - 0.5;
             let p = (lattice(ix, iz) + jitter) * TREE_STEP;
             if grows_a_tree(t, sites, p, ix, iz) {
-                tree(t, p, ix, iz, mesh);
+                tree(t, p, ix, iz, &mut patches[patch(p)].0);
             }
         }
     }
+
+    patches
+}
+
+/// Index of the tree patch holding the map-plane point `p`.
+fn patch(p: Vec2) -> usize {
+    let cell = ((p + HALF) / (WORLD_SIZE / PATCH_COUNT)).floor();
+    let index = |v: f32| {
+        (0..PATCHES)
+            .find(|&i| f32::from(u8::try_from(i).unwrap_or(0)) >= v)
+            .unwrap_or(PATCHES - 1)
+    };
+    index(cell.y) * PATCHES + index(cell.x)
 }
 
 /// Whether a tree stands at `p` (lattice cell `(ix, iz)`).
@@ -237,7 +266,8 @@ mod tests {
         let site = t.city_center + Vec2::new(LOT, LOT);
         let s = build(&t, &[site]);
         assert!(s.buildings.vertices.len() > 36 * 100, "too few buildings");
-        assert!(s.props.vertices.len() > 1000 * 30, "too few trees");
+        let trees: usize = s.trees.iter().map(|t| t.0.vertices.len()).sum();
+        assert!(trees > 1000 * 30, "too few trees");
         let near = |v: &crate::render::mesh::Vertex| {
             Vec2::new(v.pos[0], v.pos[2]).distance(site) < BUILDING_CLEARANCE - LOT
         };

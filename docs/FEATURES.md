@@ -46,6 +46,6 @@ merged or open for review.
 
 ## World and polish (PR 5)
 
-- [ ] Coastal city with lit windows, roads, trees, the home helipad
-- [ ] Procedural sound effects (rotor, guns, explosions) via synth
-- [ ] Performance fallbacks for slow and software GPUs
+- [x] Coastal city with lit windows, roads, trees, the home helipad
+- [x] Procedural sound effects (rotor, guns, explosions) via synth
+- [x] Performance fallbacks for slow and software GPUs
