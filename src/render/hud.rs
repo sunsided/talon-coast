@@ -39,6 +39,10 @@ pub struct FlightInfo {
     pub health: f32,
     /// Rounds left: gun, rockets, missiles (`None` for an empty station).
     pub ammo: [Option<u32>; 3],
+    /// A guided missile is homing on the player; blinks, so it is `false` on off phases.
+    pub missile_warning: bool,
+    /// The enemy radar network has raised the alarm.
+    pub alarm: bool,
     /// Locked target: screen position (canvas pixels, if in front) and label.
     pub lock: Option<(Option<Vec2>, &'static str, f32)>,
 }
@@ -75,6 +79,24 @@ pub fn draw(p: &mut Painter<'_>, size: Vec2, view: View, info: &FlightInfo) {
 
     weapons(p, size, view, info);
     lock_box(p, info);
+    warnings(p, size, info);
+}
+
+/// Threat warnings, top centre: a flashing missile alert and the enemy alarm state.
+fn warnings(p: &mut Painter<'_>, size: Vec2, info: &FlightInfo) {
+    let red = Color::hex(0xff_40_30);
+    if info.missile_warning {
+        shadow_text(p, [size.x * 0.5 - 28.0, 34.0], "MISSILE", red);
+    }
+
+    if info.alarm {
+        shadow_text(
+            p,
+            [size.x * 0.5 - 20.0, 46.0],
+            "ALERT",
+            Color::hex(0xff_b0_40),
+        );
+    }
 }
 
 /// Remaining ammunition, bottom right (top right of the panel in the cockpit).

@@ -19,9 +19,15 @@ impl ApplyCensusSystem for CensusSystem {
         team: &TeamComponent,
         body: &BodyComponent,
     ) {
+        // Ground units stand on their origin; their hit sphere sits half above it.
+        let lift = if body.kind.is_air() {
+            0.0
+        } else {
+            body.radius * 0.5
+        };
         battlefield.contacts.push(Contact {
             id: entity,
-            pos: pose.pos,
+            pos: pose.pos + glam::Vec3::Y * lift,
             vel: motion.vel,
             team: **team,
             kind: body.kind,

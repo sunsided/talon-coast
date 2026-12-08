@@ -60,7 +60,7 @@ systems:
     outputs: [Brain]
     states:
       - use: Battlefield
-        system: read
+        system: write
 
   - name: Fly
     phase: Sim

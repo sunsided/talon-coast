@@ -28,13 +28,14 @@ merged or open for review.
 
 ## Enemies (PR 3)
 
-- [ ] Radar stations that raise the alarm
-- [ ] SAM launchers with guided missiles
-- [ ] AAA flak guns
-- [ ] Bunker complexes with machine guns
-- [ ] Battleships (frigates) and patrol boats
-- [ ] Enemy fighter jets and assault helicopters with AI
-- [ ] Enemies shoot at the player
+- [x] Radar stations that raise the alarm
+- [x] SAM launchers with guided missiles
+- [x] AAA flak guns
+- [x] Bunker complexes with machine guns
+- [x] Battleships (frigates) and patrol boats
+- [x] Enemy fighter jets and assault helicopters with AI
+- [x] Enemies shoot at the player
+- [x] Missile and alert warnings on the HUD; the player relaunches from base when shot down
 
 ## Missions and autonomous play (PR 4)
 

@@ -11,6 +11,7 @@ use crate::render::Renderer;
 use crate::render::camera::{Camera, CameraFrame, View};
 use crate::render::hud::{self, FlightInfo};
 use crate::sim::autopilot::Autopilot;
+use crate::sim::components::TeamData;
 use crate::sim::controls::Controls;
 use crate::sim::ecs::EntityAccess;
 use crate::sim::{Sim, TICK};
@@ -46,6 +47,8 @@ pub struct TalonCoast {
     frame: u64,
     /// Smoothed frames per second, for the HUD.
     fps: f32,
+    /// Seconds since the player's gunship was lost; a new one launches after a pause.
+    downed: f32,
 }
 
 impl Game for TalonCoast {
@@ -55,6 +58,7 @@ impl Game for TalonCoast {
         let terrain = Arc::new(Terrain::generate(seed));
         let mut sim = Sim::new(Arc::clone(&terrain), options.seed);
         sim.spawn_range();
+        crate::sim::garrison::garrison(&mut sim);
         let mut renderer = Renderer::new(&ctx.gfx, &terrain);
         if !options.dither {
             renderer.posterize = 0.0;
@@ -72,6 +76,7 @@ impl Game for TalonCoast {
             accumulator: 0.0,
             frame: 0,
             fps: 60.0,
+            downed: 0.0,
         })
     }
 
@@ -179,11 +184,26 @@ impl TalonCoast {
         while self.accumulator >= TICK {
             self.sim.step(c);
             self.accumulator -= TICK;
+            self.respawn();
             // Edge-triggered inputs fire once, not on every catch-up tick.
             c.missile = false;
             if let Some(ap) = self.autopilot.as_mut() {
                 c = ap.controls(&self.sim);
             }
+        }
+    }
+
+    /// Launches a replacement gunship from the base a few seconds after the player's was
+    /// lost.
+    fn respawn(&mut self) {
+        if self.sim.player.is_some() {
+            self.downed = 0.0;
+            return;
+        }
+
+        self.downed += TICK;
+        if self.downed > 4.0 {
+            self.sim.spawn_player();
         }
     }
 
@@ -218,12 +238,24 @@ impl TalonCoast {
         Some(FlightInfo {
             ammo: [a.gun, a.rockets, a.missiles].map(|w| w.map(|w| w.ammo)),
             lock,
+            missile_warning: self.incoming_missile() && self.sim.tick % 30 < 18,
+            alarm: bf.alarm,
             pose: **e.pose,
             speed: glam::Vec2::new(vel.x, vel.z).length(),
             climb: vel.y,
             radar_alt: pos.y - terrain.surface(pos.x, pos.z) - crate::sim::flight::SKID_HEIGHT,
             pilot: **e.pilot,
             health: e.health.fraction(),
+        })
+    }
+
+    /// Whether an enemy guided missile is homing on the player.
+    fn incoming_missile(&self) -> bool {
+        let world = self.sim.world();
+        self.sim.shots().iter().any(|&id| {
+            world.get_shot_entity(id).is_some_and(|s| {
+                s.projectile.team == TeamData::Red && s.projectile.target == self.sim.player
+            })
         })
     }
 

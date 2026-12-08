@@ -127,8 +127,9 @@ const FLAK: Spec = Spec {
     damage: 14.0,
     splash: 16.0,
     life: 4.0,
-    spread: 0.02,
+    spread: 0.01,
     gravity: 0.5,
+    fuze: 10.0,
     range: 1500.0,
     ..BASE
 };
@@ -171,8 +172,9 @@ fn muzzle(pose: &PoseData, body: BodyData, kind: WeaponKind, alternate: bool) ->
     pose.pos + rot * local
 }
 
-/// The direction to fire in: AI shooters aim at their goal point, the player fires along
-/// the boresight with a little aim assist toward the locked target.
+/// The direction to fire in: AI shooters aim at the lead point of their target (with
+/// gravity drop), the player fires along the boresight with a little aim assist toward
+/// the locked target.
 fn aim(
     pose: &PoseData,
     brain: &BrainData,
@@ -181,7 +183,10 @@ fn aim(
     bf: &BattlefieldState,
 ) -> Vec3 {
     if brain.mode != Mode::Player {
-        return (brain.goal - from).normalize_or(pose.forward());
+        return brain
+            .target
+            .and_then(|id| bf.contact(id))
+            .map_or(pose.forward(), |t| ballistic_aim(from, t, kind));
     }
 
     // The chin gun is harmonised slightly below the nose line.
@@ -200,6 +205,16 @@ fn aim(
     } else {
         boresight
     }
+}
+
+/// Direction from `from` that leads target `t` and compensates for the drop of a `kind`
+/// round over its flight time.
+fn ballistic_aim(from: Vec3, t: &Contact, kind: WeaponKind) -> Vec3 {
+    let s = spec(kind);
+    let ahead = lead(from, t.pos, t.vel, s.speed);
+    let time = from.distance(ahead) / s.speed.max(1.0);
+    let drop = 0.5 * crate::sim::flight::GRAVITY * s.gravity * time * time;
+    (ahead + Vec3::Y * drop - from).normalize_or(Vec3::NEG_Z)
 }
 
 /// Random unit-ish jitter of `spread` radians around `dir`.
@@ -280,11 +295,14 @@ fn fire(shooter: &Shooter<'_>, weapon: &mut Weapon, bf: &mut BattlefieldState) {
     let base_vel = bf.contact(shooter.id).map_or(Vec3::ZERO, |c| c.vel);
     let dir = if guided {
         // Missiles leave the rail along the nose (or straight up from a launcher) and turn.
-        launch_direction(shooter)
+        launch_direction(shooter, bf)
     } else {
+        // AI machine gunners are deliberately less precise than the player's fire control.
+        let sloppy = shooter.brain.mode != Mode::Player && weapon.kind == WeaponKind::Gatling;
+        let spread = if sloppy { s.spread * 3.0 } else { s.spread };
         jitter(
             aim(shooter.pose, shooter.brain, from, weapon.kind, bf),
-            s.spread,
+            spread,
             bf,
         )
     };
@@ -309,12 +327,17 @@ fn fire(shooter: &Shooter<'_>, weapon: &mut Weapon, bf: &mut BattlefieldState) {
 
 /// Initial direction of a guided missile: steep up from ground launchers, along the nose
 /// from aircraft.
-fn launch_direction(shooter: &Shooter<'_>) -> Vec3 {
+fn launch_direction(shooter: &Shooter<'_>, bf: &BattlefieldState) -> Vec3 {
     if shooter.body.kind.is_air() {
         return shooter.pose.forward();
     }
 
-    let to = (shooter.brain.goal - shooter.pose.pos).normalize_or(Vec3::Y);
+    let goal = shooter
+        .brain
+        .target
+        .and_then(|id| bf.contact(id))
+        .map_or(shooter.brain.goal, |t| t.pos);
+    let to = (goal - shooter.pose.pos).normalize_or(Vec3::Y);
     (to + Vec3::Y * 1.5).normalize()
 }
 
@@ -426,7 +449,7 @@ fn first_unit_hit(
 ) -> Option<Impact> {
     bf.contacts
         .iter()
-        .filter(|c| c.team != p.team && Some(c.id) != p.owner)
+        .filter(|c| c.alive && c.team != p.team && Some(c.id) != p.owner)
         .filter_map(|c| segment_hits(from, to, c).map(|t| (t, c)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(t, c)| Impact::Unit(c.id, from.lerp(to, t)))

@@ -14,6 +14,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use crate::render::camera::{CameraFrame, View};
 use crate::render::gpu::{DrawList, Globals, Gpu, Instance, Material, MeshId, ScenePass};
 use crate::render::mesh::MeshBuilder;
+use crate::render::models::enemies;
 use crate::sim::Sim;
 use crate::terrain::Terrain;
 
@@ -49,6 +50,26 @@ struct Meshes {
     depot: MeshId,
     /// Rubble of a destroyed installation.
     rubble: MeshId,
+    /// Enemy jet fighter.
+    fighter: MeshId,
+    /// Radar hut and mast.
+    radar_base: MeshId,
+    /// Rotating radar dish.
+    radar_dish: MeshId,
+    /// SAM site chassis.
+    sam_base: MeshId,
+    /// Turning SAM launcher.
+    sam_launcher: MeshId,
+    /// Flak site emplacement.
+    flak_base: MeshId,
+    /// Turning twin flak guns.
+    flak_guns: MeshId,
+    /// Concrete pillbox.
+    bunker: MeshId,
+    /// Missile frigate.
+    frigate: MeshId,
+    /// Patrol boat.
+    patrol_boat: MeshId,
 }
 
 /// Lighting and sky colours of the dusk palette.
@@ -122,6 +143,16 @@ impl Renderer {
             missile: upload(&models::missile()),
             depot: upload(&models::depot()),
             rubble: upload(&models::rubble()),
+            fighter: upload(&enemies::fighter()),
+            radar_base: upload(&enemies::radar_base()),
+            radar_dish: upload(&enemies::radar_dish()),
+            sam_base: upload(&enemies::sam_base()),
+            sam_launcher: upload(&enemies::sam_launcher()),
+            flak_base: upload(&enemies::flak_base()),
+            flak_guns: upload(&enemies::flak_guns()),
+            bunker: upload(&enemies::bunker()),
+            frigate: upload(&enemies::frigate()),
+            patrol_boat: upload(&enemies::patrol_boat()),
         };
 
         Self {
@@ -146,6 +177,7 @@ impl Renderer {
         self.queue_landscape(camera.eye);
         self.queue_aircraft(sim, view);
         self.queue_structures(sim);
+        self.queue_ships(sim);
         self.queue_shots(sim);
         self.queue_effects(sim);
         let (w, h) = gfx.size();

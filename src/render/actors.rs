@@ -7,10 +7,12 @@ use crate::render::Renderer;
 use crate::render::camera::View;
 use crate::render::gpu::{Instance, Material, MeshId};
 use crate::render::models;
+use crate::render::models::enemies;
 use crate::sim::Sim;
 use crate::sim::components::{ParticleData, ParticleKind, TeamData, UnitKind, WeaponKind};
 use crate::sim::ecs::EntityAccess;
 use crate::sim::effects::{growth, opacity};
+use crate::sim::steering::yaw_toward;
 
 /// An opaque, lit instance of a model at `model` with no tint.
 fn lit(model: Mat4) -> Instance {
@@ -30,12 +32,14 @@ impl Renderer {
                 continue;
             }
 
-            let body = match (e.body.kind, **e.team) {
-                (UnitKind::Gunship, TeamData::Blue) => self.meshes.gunship,
-                _ => self.meshes.hind,
-            };
             let model = Mat4::from_rotation_translation(e.pose.rotation(), e.pose.pos);
-            self.queue_helicopter(body, model, e.pilot.rotor);
+            match (e.body.kind, **e.team) {
+                (UnitKind::Fighter, _) => self.list.solid(self.meshes.fighter, lit(model)),
+                (UnitKind::Gunship, TeamData::Blue) => {
+                    self.queue_helicopter(self.meshes.gunship, model, e.pilot.rotor);
+                }
+                _ => self.queue_helicopter(self.meshes.hind, model, e.pilot.rotor),
+            }
         }
     }
 
@@ -61,23 +65,79 @@ impl Renderer {
             };
             let model =
                 Mat4::from_rotation_translation(Quat::from_rotation_y(e.pose.yaw), e.pose.pos);
-            let mesh = if e.health.alive() {
-                self.structure_mesh(e.body.kind)
-            } else {
-                self.meshes.rubble
-            };
-            self.list.solid(mesh, lit(model));
+            if !e.health.alive() {
+                self.list.solid(self.meshes.rubble, lit(model));
+                continue;
+            }
+
+            let aim = e
+                .brain
+                .target
+                .and_then(|t| sim.battlefield().contact(t))
+                .map(|c| c.pos);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "turret sweep angles only need f32 precision"
+            )]
+            let time = sim.time() as f32;
+            self.queue_installation(e.body.kind, e.pose.pos, model, aim, time);
         }
     }
 
-    /// The intact model of a ground installation kind.
-    #[expect(
-        clippy::match_single_binding,
-        reason = "the depot is the only installation model until the enemy roster lands"
-    )]
-    fn structure_mesh(&self, kind: UnitKind) -> MeshId {
-        match kind {
-            _ => self.meshes.depot,
+    /// Queues an intact installation of `kind`, turning its turret toward `aim`; idle
+    /// turrets sweep slowly and radar dishes always spin.
+    fn queue_installation(
+        &mut self,
+        kind: UnitKind,
+        pos: Vec3,
+        model: Mat4,
+        aim: Option<Vec3>,
+        time: f32,
+    ) {
+        let m = &self.meshes;
+        let (base, turret, pivot) = match kind {
+            UnitKind::Radar => (m.radar_base, Some(m.radar_dish), enemies::RADAR_PIVOT),
+            UnitKind::Sam => (m.sam_base, Some(m.sam_launcher), enemies::TURRET_PIVOT),
+            UnitKind::Flak => (m.flak_base, Some(m.flak_guns), enemies::TURRET_PIVOT),
+            UnitKind::Bunker => (m.bunker, None, 0.0),
+            _ => (m.depot, None, 0.0),
+        };
+        self.list.solid(base, lit(model));
+        let Some(turret) = turret else {
+            return;
+        };
+
+        let mount = pos + Vec3::Y * pivot;
+        let (yaw, pitch) = match aim.filter(|_| kind != UnitKind::Radar) {
+            Some(target) => {
+                let to = target - mount;
+                (
+                    yaw_toward(to),
+                    (to.y / to.length().max(1.0)).asin().max(0.1),
+                )
+            }
+            None if kind == UnitKind::Radar => (time * 1.2, 0.1),
+            None => (time * 0.15, 0.35),
+        };
+        let rot = Quat::from_euler(glam::EulerRot::YXZ, yaw, pitch, 0.0);
+        self.list
+            .solid(turret, lit(Mat4::from_rotation_translation(rot, mount)));
+    }
+
+    /// Queues warships, sinking ones included.
+    pub(super) fn queue_ships(&mut self, sim: &Sim) {
+        let world = sim.world();
+        for &id in sim.units() {
+            let Some(e) = world.get_ship_entity(id) else {
+                continue;
+            };
+            let mesh = if e.body.kind == UnitKind::Frigate {
+                self.meshes.frigate
+            } else {
+                self.meshes.patrol_boat
+            };
+            let model = Mat4::from_rotation_translation(e.pose.rotation(), e.pose.pos);
+            self.list.solid(mesh, lit(model));
         }
     }
 

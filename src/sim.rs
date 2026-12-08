@@ -24,6 +24,7 @@ pub mod controls;
 pub mod ecs_types;
 pub mod effects;
 pub mod flight;
+pub mod garrison;
 pub mod spawn;
 pub mod steering;
 pub mod weapons;
@@ -120,34 +121,20 @@ impl Sim {
     /// A world over `terrain` seeded with `seed`, with the player's gunship on its pad.
     #[must_use]
     pub fn new(terrain: Arc<Terrain>, seed: u64) -> Self {
-        let base = terrain.base_center;
-        let pad = Vec3::new(
-            base.x,
-            terrain.surface(base.x, base.y) + flight::SKID_HEIGHT,
-            base.y,
-        );
         let states = MainWorldStates {
             battlefield: BattlefieldState::new(terrain, seed),
         };
-        let mut world = World::new(&Systems, states, ChannelQueue::new());
-        let player = spawn::aircraft(
-            &mut world,
-            UnitKind::Gunship,
-            TeamData::Blue,
-            pad,
-            0.6,
-            Mode::Player,
-        );
-
-        Self {
-            world,
-            player: Some(player),
-            units: vec![player],
+        let mut sim = Self {
+            world: World::new(&Systems, states, ChannelQueue::new()),
+            player: None,
+            units: Vec::new(),
             shots: Vec::new(),
             effects: Vec::new(),
             tick: 0,
             log: Vec::new(),
-        }
+        };
+        sim.spawn_player();
+        sim
     }
 
     /// The shared state: terrain, contacts, alarm.
@@ -184,6 +171,29 @@ impl Sim {
     #[must_use]
     pub fn time(&self) -> f64 {
         self.battlefield().time
+    }
+
+    /// Puts a fresh player gunship on the base pad, unless one is still flying.
+    pub fn spawn_player(&mut self) {
+        if self.player.is_some() {
+            return;
+        }
+
+        let terrain = Arc::clone(&self.world.states.battlefield.terrain);
+        let base = terrain.base_center;
+        let ground = terrain.surface(base.x, base.y);
+        let pad = Vec3::new(base.x, ground + flight::SKID_HEIGHT, base.y);
+        let kind = UnitKind::Gunship;
+        let id = spawn::aircraft(
+            &mut self.world,
+            kind,
+            TeamData::Blue,
+            pad,
+            0.6,
+            Mode::Player,
+        );
+        self.units.push(id);
+        self.player = Some(id);
     }
 
     /// Lays out a gunnery range of four depots in front of the base pad, for practice
@@ -231,6 +241,7 @@ impl Sim {
         self.world.apply_system_phase_sim();
         self.resolve_events();
         self.update_player_lock();
+        self.update_alarm();
         self.tick += 1;
     }
 
@@ -344,6 +355,31 @@ impl Sim {
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, c)| c.id);
         self.world.states.battlefield.player_lock = best;
+    }
+
+    /// Raises the enemy alarm once a living radar sees a blue aircraft within 3.5 km. The
+    /// alarm stays up; alerted defences search farther.
+    fn update_alarm(&mut self) {
+        let bf = &self.world.states.battlefield;
+        if bf.alarm {
+            return;
+        }
+
+        let radars = bf
+            .contacts
+            .iter()
+            .filter(|c| c.alive && c.team == TeamData::Red && c.kind == UnitKind::Radar);
+        let spotted = radars.into_iter().any(|r| {
+            let eye = r.pos + Vec3::Y * 14.0;
+            bf.living(TeamData::Blue).any(|b| {
+                b.kind.is_air()
+                    && b.pos.distance(eye) < 3500.0
+                    && bf.terrain.line_of_sight(eye, b.pos)
+            })
+        });
+        if spotted {
+            self.world.states.battlefield.alarm = true;
+        }
     }
 
     /// Removes `id` from the world and from the bookkeeping lists.
@@ -463,6 +499,14 @@ impl Sim {
     /// Damages aircraft that hit the ground too hard and finishes off falling wrecks.
     fn check_crashes(&mut self, queue: &mut Vec<Event>) {
         for &id in &self.units {
+            let sunk = self
+                .world
+                .get_ship_entity(id)
+                .is_some_and(|e| e.brain.mode == Mode::Wrecked && e.pose.pos.y < -14.0);
+            if sunk {
+                queue.push(Event::Despawn(id));
+            }
+
             let Some(e) = self.world.get_aircraft_entity(id) else {
                 continue;
             };
@@ -604,5 +648,112 @@ mod tests {
         }
         assert_eq!(destroyed, 4, "fired {fired:?}");
         assert!(fired.len() >= 2, "only fired {fired:?}");
+    }
+
+    /// Hovers the player 120 m over the pad for `seconds` next to an enemy `kind` placed
+    /// `dist` metres away, and returns the player's remaining hull fraction.
+    fn hull_after_exposure(kind: UnitKind, dist: f32, seconds: u32) -> f32 {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(Arc::clone(&terrain), 5);
+        let base = terrain.base_center;
+        let pad = Vec3::new(base.x, 0.0, base.y);
+        let above = pad + Vec3::Y * (terrain.surface(pad.x, pad.z) + 120.0);
+        let at = (0..32_u8)
+            .map(|i| {
+                let a = f32::from(i) * 0.196;
+                pad + Vec3::new(a.sin(), 0.0, a.cos()) * dist
+            })
+            .find(|p| {
+                let eye = Vec3::new(p.x, terrain.surface(p.x, p.z) + 4.0, p.z);
+                terrain.height(p.x, p.z) > 3.0 && terrain.line_of_sight(eye, above)
+            })
+            .expect("a site with a clear view of the pad");
+        sim.spawn_unit(kind, TeamData::Red, at + Vec3::Y * 60.0, 0.0);
+        let hold = steering::Goal {
+            target: pad,
+            altitude: 120.0,
+            speed: 10.0,
+            arrive: 50.0,
+            face: Some(at),
+        };
+        for _ in 0..(60 * seconds) {
+            let Some(e) = sim
+                .player
+                .and_then(|id| sim.world().get_aircraft_entity(id))
+            else {
+                return 0.0;
+            };
+            let c = steering::fly_to(e.pose, e.motion.vel, &hold, &terrain);
+            sim.step(c);
+        }
+        sim.player
+            .and_then(|id| sim.world().get_aircraft_entity(id))
+            .map_or(0.0, |e| e.health.fraction())
+    }
+
+    #[test]
+    fn every_armed_enemy_hurts_a_hovering_player() {
+        for (kind, dist) in [
+            (UnitKind::Sam, 1300.0),
+            (UnitKind::Flak, 900.0),
+            (UnitKind::Bunker, 500.0),
+            (UnitKind::Hind, 1200.0),
+            (UnitKind::Fighter, 2000.0),
+        ] {
+            let hull = hull_after_exposure(kind, dist, 40);
+            assert!(hull < 0.95, "{kind:?} left the player at {hull}");
+        }
+    }
+
+    #[test]
+    fn same_seed_plays_out_the_same() {
+        let run = || {
+            let mut sim = Sim::new(Arc::new(Terrain::generate(2)), 9);
+            garrison::garrison(&mut sim);
+            let mut ap = autopilot::Autopilot::new(&sim);
+            let mut log = Vec::new();
+            for _ in 0..(60 * 30) {
+                let c = ap.controls(&sim);
+                sim.step(c);
+                log.extend(sim.log.iter().filter_map(|e| match e {
+                    Event::Destroyed { kind, pos, .. } => Some(format!("{kind:?}{pos}")),
+                    Event::Fired { kind, .. } => Some(format!("{kind:?}")),
+                    _ => None,
+                }));
+            }
+            log
+        };
+        let a = run();
+        assert!(!a.is_empty(), "nothing happened");
+        assert_eq!(a, run());
+    }
+
+    #[test]
+    fn a_destroyed_ship_sinks_and_is_removed() {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(Arc::clone(&terrain), 1);
+        garrison::garrison(&mut sim);
+        sim.step(Controls::default());
+        let ship = sim
+            .battlefield()
+            .contacts
+            .iter()
+            .find(|c| c.kind == UnitKind::Frigate)
+            .expect("frigate")
+            .id;
+        let mut queue = Vec::new();
+        sim.damage(ship, 1.0e6, TeamData::Blue, &mut queue);
+        for event in queue.clone() {
+            sim.apply_event(event, &mut queue);
+        }
+
+        for _ in 0..(60 * 30) {
+            sim.step(Controls::default());
+        }
+
+        assert!(
+            sim.world().get_ship_entity(ship).is_none(),
+            "wreck still afloat"
+        );
     }
 }
