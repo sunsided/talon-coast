@@ -7,7 +7,15 @@ let the autopilot fly.
 
 Built on [game-toolkit](https://github.com/sunsided/game-toolkit) (wgpu, winit) and the
 [sillyecs](https://github.com/sunsided/sillyecs) archetype ECS. Every model, texture and
-sound is generated at start-up: the repository contains no asset files.
+sound is generated at start-up: the game loads no asset files.
+
+| | |
+|---|---|
+| ![Title screen](docs/screenshots/title.png) | ![Cockpit view](docs/screenshots/cockpit.png) |
+| ![Chase view over the coast](docs/screenshots/chase.png) | ![A kill in the chase view](docs/screenshots/combat.png) |
+| ![Top-down arcade view](docs/screenshots/top.png) | |
+
+Screenshots taken with `task shots` while the autopilot flies.
 
 ## Running
 
