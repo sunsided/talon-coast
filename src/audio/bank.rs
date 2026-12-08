@@ -16,6 +16,10 @@ pub struct Bank {
     pub boom: Vec<f32>,
     /// One second of rotor thump that loops seamlessly.
     pub rotor: Vec<f32>,
+    /// One second of steady lock-warning beeps that loops seamlessly.
+    pub lock: Vec<f32>,
+    /// One second of fast two-tone missile alarm that loops seamlessly.
+    pub alarm: Vec<f32>,
 }
 
 impl Bank {
@@ -30,6 +34,8 @@ impl Bank {
             blast: voice.render(0.9, |v, t| v.explosion(t, 0.6, 0.5)),
             boom: voice.render(2.0, |v, t| v.explosion(t, 1.0, 0.18)),
             rotor: voice.render(1.0, Voice::rotor),
+            lock: voice.render(1.0, |_, t| lock(t)),
+            alarm: voice.render(1.0, |_, t| alarm(t)),
         }
     }
 }
@@ -123,6 +129,30 @@ impl Voice {
     }
 }
 
+/// A sine at `hz` with a little third harmonic, so small speakers carry it.
+fn tone(hz: f32, t: f32) -> f32 {
+    (TAU * hz * t).sin() + 0.3 * (TAU * 3.0 * hz * t).sin()
+}
+
+/// An on/off envelope at `phase` in `0..1`: on for the first `duty` of the cycle, with
+/// 5 ms ramps so the beeps do not click.
+fn gate(phase: f32, duty: f32) -> f32 {
+    let ramp = 0.02;
+    (phase / ramp).min((duty - phase) / ramp).clamp(0.0, 1.0)
+}
+
+/// Four short 1 kHz beeps a second; whole cycles, so the loop is seamless.
+fn lock(t: f32) -> f32 {
+    tone(1000.0, t) * gate((t * 4.0).fract(), 0.4)
+}
+
+/// A warble between 1.2 and 0.9 kHz eight times a second, never silent; whole
+/// cycles, so the loop is seamless.
+fn alarm(t: f32) -> f32 {
+    let high = (t * 8.0).fract() < 0.5;
+    tone(if high { 1200.0 } else { 900.0 }, t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +167,8 @@ mod tests {
             ("blast", &b.blast),
             ("boom", &b.boom),
             ("rotor", &b.rotor),
+            ("lock", &b.lock),
+            ("alarm", &b.alarm),
         ] {
             assert!(!s.is_empty(), "{name} empty");
             assert!(
