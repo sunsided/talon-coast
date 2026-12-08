@@ -214,7 +214,9 @@ fn fly(
     match body.kind {
         UnitKind::Fighter => fly_jet(state, &brain.controls, terrain, DT),
         UnitKind::Hind => fly_rotorcraft(&HIND, state, &brain.controls, terrain, DT),
-        _ => fly_rotorcraft(&GUNSHIP, state, &brain.controls, terrain, DT),
+        UnitKind::Gunship => fly_rotorcraft(&GUNSHIP, state, &brain.controls, terrain, DT),
+        // Ground and sea kinds never spawn into the aircraft archetype.
+        _ => {}
     }
 }
 
