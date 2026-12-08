@@ -44,7 +44,7 @@ pub fn garrison(sim: &mut Sim, forces: &[UnitKind]) {
 }
 
 /// Where every unit of the full garrison starts: kind, map-plane position and height
-/// above the surface. Scenery keeps clear of these spots.
+/// above the surface. Scenery keeps clear of these spawn spots.
 #[must_use]
 pub fn sites(t: &Terrain) -> Vec<(UnitKind, Vec2, f32)> {
     let city = t.city_center;

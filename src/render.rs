@@ -236,7 +236,8 @@ impl Renderer {
     }
 }
 
-/// Every spot where a unit may start, for scenery to keep clear of.
+/// Every spot where a unit spawns, for scenery to keep clear of; moving units may still
+/// pass through scenery later.
 fn unit_sites(terrain: &Terrain) -> Vec<Vec2> {
     let garrison = crate::sim::garrison::sites(terrain)
         .into_iter()

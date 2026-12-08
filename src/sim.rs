@@ -654,9 +654,9 @@ pub fn range_sites(base: Vec2) -> [Vec2; 4] {
     let heading = Vec2::new(-0.6_f32.sin(), -0.6_f32.cos());
     let side = Vec2::new(-heading.y, heading.x);
     std::array::from_fn(|i| {
-        let i = f32::from(u8::try_from(i).unwrap_or(0));
-        let across = if i % 2.0 == 0.0 { -40.0 } else { 40.0 };
-        base + heading * (900.0 + 90.0 * i) + side * across
+        let across = if i % 2 == 0 { -40.0 } else { 40.0 };
+        let down = 900.0 + 90.0 * f32::from(u8::try_from(i).unwrap_or(0));
+        base + heading * down + side * across
     })
 }
 

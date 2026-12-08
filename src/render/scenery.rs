@@ -2,7 +2,8 @@
 //! trees on open ground, and the home helipad with its tower and hangar.
 //!
 //! Scenery is render-only: it does not collide and does not block line of sight. It keeps
-//! clear of the spots where units stand, so nothing is buried inside a building or a tree.
+//! clear of the spots where units spawn, so no unit starts inside a building or a tree.
+//! Units that move (ships, aircraft) may still pass through it.
 
 use glam::{Mat4, Vec2, Vec3};
 
