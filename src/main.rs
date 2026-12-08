@@ -16,6 +16,9 @@ fn main() -> Result<()> {
         }
     };
     let resolution = options.resolution;
+    // Unattended runs must not wait for a vertical blank: with the display asleep a
+    // vsynced present blocks for about a second per frame.
+    let vsync = options.screenshot.is_none() && options.exit_after.is_none();
     OPTIONS.set(options).ok();
 
     run::<TalonCoast>(AppConfig {
@@ -25,6 +28,7 @@ fn main() -> Result<()> {
         depth_format: Some(wgpu::TextureFormat::Depth32Float),
         virtual_resolution: Some(resolution),
         scale_mode: ScaleMode::Fit,
+        vsync,
         ..Default::default()
     })
 }

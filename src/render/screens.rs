@@ -98,7 +98,7 @@ pub fn title(p: &mut Painter<'_>, size: Vec2, selected: usize, autoplay: bool) {
 pub fn briefing(p: &mut Painter<'_>, size: Vec2, index: usize, mission: &Mission) {
     let cx = size.x * 0.5;
     let lines = u8::try_from(mission.briefing.len() + mission.objectives.len()).unwrap_or(0);
-    let height = 70.0 + 11.0 * f32::from(lines);
+    let height = 58.0 + 11.0 * f32::from(lines);
     let top = (size.y - height) * 0.5;
     panel(p, Vec2::new(cx - 160.0, top), Vec2::new(320.0, height));
     centred(p, cx, top + 10.0, &format!("MISSION {}", index + 1), 1, DIM);
