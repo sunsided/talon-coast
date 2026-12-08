@@ -246,8 +246,10 @@ impl TalonCoast {
 
     /// Smooths the frame rate and, while it stays below [`SLOW_FPS`], draws trees over a
     /// shorter range, down to none.
+    /// Frames longer than a quarter second (a hidden or stalled window) are ignored, so
+    /// they cannot strip the trees; the range is never raised again.
     fn track_frame_rate(&mut self, real: f32) {
-        if real <= 0.0 {
+        if real <= 0.0 || real > 0.25 {
             return;
         }
 

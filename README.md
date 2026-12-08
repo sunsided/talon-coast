@@ -40,7 +40,7 @@ The game renders into a low-resolution canvas (640 × 360 by default, `--res` to
 that is scaled up with nearest-neighbour filtering. That gives the chunky pixel look and
 keeps it playable on weak or software GPUs. When the frame rate stays below 24 fps for a few seconds the game draws
 trees over a shorter range, down to none. On a software renderer (llvmpipe) it runs at
-about 28 fps.
+about 30 fps.
 
 ## Development
 
