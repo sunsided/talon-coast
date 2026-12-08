@@ -220,7 +220,8 @@ impl Camera {
         CameraFrame {
             view_proj: proj * view,
             eye,
-            fog_start: STANDOFF - 300.0,
+            // Fog only past the map, so the ground under the gunship stays crisp.
+            fog_start: STANDOFF + 200.0,
         }
     }
 
