@@ -317,7 +317,6 @@ fn firing_height(standoff: Vec3, target: Vec3, sim: &Sim) -> f32 {
 fn attack(pose: &PoseData, vel: Vec3, t: &Contact, sim: &Sim) -> Controls {
     let to = t.pos - pose.pos;
     let flat = Vec3::new(to.x, 0.0, to.z);
-    let dist = flat.length();
     // Sidestep slowly around the target so return fire has to lead a moving target.
     #[expect(
         clippy::cast_possible_truncation,
@@ -333,18 +332,23 @@ fn attack(pose: &PoseData, vel: Vec3, t: &Contact, sim: &Sim) -> Controls {
         face: Some(t.pos),
     };
     let mut c = fly_to(pose, vel, &goal, &sim.battlefield().terrain);
-    // Only shoot once the fire-control system has locked this very target.
-    let locked = sim.battlefield().player_lock == Some(t.id);
-    // Cosine of the angle between the nose and the target; each weapon needs the nose
-    // within its aim assist cone (missiles steer themselves).
-    let on_nose = if locked {
-        to.normalize_or_zero().dot(pose.forward())
-    } else {
-        -1.0
+    // Shoot whatever the fire-control system has locked once it sits on the nose: usually
+    // the focus, sometimes a nearer enemy in the way, which is worth hitting too.
+    let Some(locked) = sim
+        .battlefield()
+        .player_lock
+        .and_then(|id| sim.battlefield().contact(id))
+    else {
+        return c;
     };
+    let aim = locked.pos - pose.pos;
+    let dist = aim.length();
+    // Cosine of the angle between the nose and the locked enemy; each weapon needs it
+    // within its aim assist cone (missiles steer themselves).
+    let on_nose = aim.normalize_or_zero().dot(pose.forward());
     let level = pose.roll.abs() < 0.25;
     // Missiles for distant ground targets and for aircraft at any range.
-    let worth_a_missile = dist > 600.0 || t.kind.is_air();
+    let worth_a_missile = dist > 600.0 || locked.kind.is_air();
     c.missile = on_nose > 0.985 && worth_a_missile && sim.tick.is_multiple_of(90);
     // Rockets in short ripples, not one long stream.
     c.rockets = on_nose > 0.997 && level && dist < 1000.0 && sim.tick % 90 < 24;
