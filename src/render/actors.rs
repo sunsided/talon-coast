@@ -3,6 +3,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
+use crate::noise::{hash2, unit};
 use crate::render::Renderer;
 use crate::render::camera::View;
 use crate::render::gpu::{Instance, Material, MeshId};
@@ -13,6 +14,21 @@ use crate::sim::components::{ParticleData, ParticleKind, TeamData, UnitKind, Wea
 use crate::sim::ecs::EntityAccess;
 use crate::sim::effects::{growth, opacity};
 use crate::sim::steering::yaw_toward;
+use crate::terrain::{Terrain, Zone};
+
+/// How strongly the blade tips of a rotor over `pos` spark: the grit of the ground below,
+/// fading out with height. Sand sparks the most, open ground less, paved city little, the
+/// sea not at all.
+fn grit(terrain: &Terrain, pos: Vec3) -> f32 {
+    let ground = match terrain.zone(pos.x, pos.z) {
+        Zone::Beach => 1.0,
+        Zone::Land => 0.45,
+        Zone::City => 0.2,
+        Zone::Sea => return 0.0,
+    };
+    let height = pos.y - terrain.surface(pos.x, pos.z);
+    ground * (1.0 - height / HALO_HEIGHT).clamp(0.0, 1.0)
+}
 
 /// An opaque, lit instance of a model at `model` with no tint.
 fn lit(model: Mat4) -> Instance {
@@ -21,6 +37,16 @@ fn lit(model: Mat4) -> Instance {
 
 /// How much larger aircraft are drawn in the top-down view, so they read at map scale.
 const ARCADE_SCALE: f32 = 2.2;
+
+/// Radius of the main rotor in metres, where the blade tips run.
+const ROTOR_RADIUS: f32 = 7.2;
+
+/// Height above the ground in metres below which the rotor wash raises enough grit for
+/// the blade tips to spark.
+const HALO_HEIGHT: f32 = 30.0;
+
+/// Spark slots around the rotor-tip ring.
+const HALO_SPARKS: i32 = 56;
 
 impl Renderer {
     /// Queues every helicopter with spinning rotors. The player's own airframe is hidden
@@ -52,6 +78,53 @@ impl Renderer {
                 }
                 _ => self.queue_helicopter(self.meshes.hind, model, e.pilot.rotor),
             }
+
+            if e.body.kind != UnitKind::Fighter {
+                let grit = grit(&sim.battlefield().terrain, e.pose.pos);
+                let hub = model * Mat4::from_translation(models::ROTOR_HUB);
+                self.queue_halo(hub, grit, sim.time(), u64::from(id));
+            }
+        }
+    }
+
+    /// Queues the sparking ring that sand and grit make on the blade tips of a rotor at
+    /// `hub`, as many sparks as `grit` (`0..=1`) allows. The sparks change every frame of
+    /// 1/30 s, salted by `salt`, so neighbouring helicopters do not sparkle in step.
+    fn queue_halo(&mut self, hub: Mat4, grit: f32, time: f64, salt: u64) {
+        if grit <= 0.0 {
+            return;
+        }
+
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the frame counter only salts a hash; wrapping is fine"
+        )]
+        let frame = (time * 30.0) as i32;
+        let seed = u32::try_from(salt & 0xffff_ffff).unwrap_or(0);
+        for k in 0..HALO_SPARKS {
+            let roll = |salt: u32| unit(hash2(k, frame, seed ^ salt));
+            if roll(1) > grit * 0.6 {
+                continue;
+            }
+
+            let slot = f32::from(i16::try_from(k).unwrap_or(0)) + roll(2);
+            let angle =
+                std::f32::consts::TAU * slot / f32::from(i16::try_from(HALO_SPARKS).unwrap_or(1));
+            let radius = ROTOR_RADIUS + 0.25 * (roll(3) - 0.5);
+            let at = Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
+            // Streaked along the blade path, as a spark is in a fraction of a turn.
+            // A few sparks flare up larger and nearly white; the rest glow gold.
+            let hot = roll(5);
+            let flare = if hot > 0.85 { 2.2 } else { 1.0 };
+            let spark = hub
+                * Mat4::from_translation(at)
+                * Mat4::from_rotation_y(-angle)
+                * Mat4::from_scale(Vec3::new(0.08, 0.08, 0.4 + 0.5 * roll(4)) * flare);
+            let color = [1.0, 0.6 + 0.35 * hot, 0.18 + 0.6 * hot * hot, 0.9];
+            self.list.blend(
+                self.meshes.cube,
+                Instance::new(spark, color, Material::Glow).glow(1.0),
+            );
         }
     }
 
@@ -256,5 +329,33 @@ impl Renderer {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blade_tips_spark_low_over_sand_but_not_high_or_over_the_sea() {
+        let t = Terrain::generate(1);
+        let spot = |zone| {
+            (-120..120)
+                .flat_map(|i| (-120..120).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    Vec3::new(
+                        f32::from(i16::try_from(i).unwrap()) * 25.0,
+                        0.0,
+                        f32::from(i16::try_from(j).unwrap()) * 25.0,
+                    )
+                })
+                .find(|p| t.zone(p.x, p.z) == zone)
+                .map(|p| Vec3::new(p.x, t.surface(p.x, p.z), p.z))
+                .unwrap()
+        };
+        let beach = spot(Zone::Beach);
+        assert!(grit(&t, beach + Vec3::Y * 2.0) > 0.9);
+        assert!(grit(&t, beach + Vec3::Y * HALO_HEIGHT) <= 0.0);
+        assert!(grit(&t, spot(Zone::Sea) + Vec3::Y * 2.0) <= 0.0);
     }
 }

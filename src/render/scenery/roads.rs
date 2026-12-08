@@ -8,6 +8,7 @@
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
+use crate::render::landscape::shown_height;
 use crate::render::mesh::{MeshBuilder, hex};
 use crate::terrain::Terrain;
 
@@ -126,14 +127,14 @@ fn profile(t: &Terrain, points: &[Vec2]) -> Vec<Sample> {
         .collect()
 }
 
-/// Highest dry surface under the road's width around `at`, so no corner sinks into a
-/// slope.
+/// Highest dry surface under the road's width around `at`, as drawn, so no corner sinks
+/// into a slope or into the raised sand along the shore.
 fn bed(t: &Terrain, at: Vec2) -> f32 {
     [Vec2::ZERO, Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y]
         .iter()
         .map(|&d| {
             let p = at + d * HALF_WIDTH;
-            t.surface(p.x, p.y)
+            shown_height(t.surface(p.x, p.y))
         })
         .fold(f32::MIN, f32::max)
 }

@@ -52,7 +52,7 @@ fn chunk(terrain: &Terrain, cx: usize, cz: usize) -> Chunk {
 fn cell(terrain: &Terrain, mesh: &mut MeshBuilder, ix: usize, iz: usize) {
     let corner = |dx: usize, dz: usize| {
         let p = Terrain::grid_to_world(ix + dx, iz + dz);
-        Vec3::new(p.x, terrain.sample(ix + dx, iz + dz), p.y)
+        Vec3::new(p.x, shown_height(terrain.sample(ix + dx, iz + dz)), p.y)
     };
     let [nw, ne, se, sw] = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
     // Alternate the split diagonal so ridges don't all lean the same way.
@@ -66,6 +66,16 @@ fn cell(terrain: &Terrain, mesh: &mut MeshBuilder, ix: usize, iz: usize) {
         let center = (p + q + r) / 3.0;
         mesh.tri(p, q, r, ground_color(terrain, center, n));
     }
+}
+
+/// Height at which ground of true height `h` is drawn: pushed away from sea level on both
+/// sides, by up to 0.86 m at half a metre above or below, and back to the true height by
+/// three metres. Flat sand and shallows near the waterline would otherwise sit within
+/// centimetres of the water plane, which depth precision cannot separate at a distance.
+/// The bump keeps the ground monotonic, so the shoreline stays where it is.
+#[must_use]
+pub fn shown_height(h: f32) -> f32 {
+    h + 2.0 * h * (-h * h).exp()
 }
 
 /// Colour of the ground at `p` with face normal `n`.
@@ -155,4 +165,23 @@ pub fn ocean_floor() -> MeshBuilder {
         hex(0x1d_3f_72),
     );
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ground_near_sea_level_is_pushed_clear_of_the_water() {
+        assert!(shown_height(0.0).abs() < 1e-6, "the shoreline stays put");
+        assert!(shown_height(0.3) > 0.8 && shown_height(-0.3) < -0.8);
+        assert!((shown_height(4.0) - 4.0).abs() < 0.01);
+        assert!((shown_height(-20.0) + 20.0).abs() < 0.01);
+        let mut last = f32::MIN;
+        for i in -400..400 {
+            let h = shown_height(f32::from(i16::try_from(i).unwrap()) / 100.0);
+            assert!(h > last, "not monotonic at {i}");
+            last = h;
+        }
+    }
 }

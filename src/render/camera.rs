@@ -82,6 +82,8 @@ pub struct Camera {
     pub look: Vec2,
     /// Seconds the head-look holds before easing back; infinite for a fixed look.
     look_hold: f32,
+    /// Whether the mouse has moved yet; the first move only finds the cursor.
+    mouse_seen: bool,
 }
 
 /// Default top-down zoom: the visible height in metres.
@@ -120,23 +122,36 @@ impl Camera {
             zoom: TOP_ZOOM,
             look: Vec2::ZERO,
             look_hold: 0.0,
+            mouse_seen: false,
         }
     }
 
     /// Turns the head by a mouse move of `delta` canvas pixels on a canvas `width` pixels
     /// wide, then lets the look ease back once it has rested for a moment. `dt` is the
-    /// frame time in seconds. The top-down view has no head-look.
+    /// frame time in seconds. Moving the mouse up looks up in both views: the cockpit
+    /// tilts the head up, the chase camera swings down below the gunship. The top-down
+    /// view has no head-look.
     pub fn look_around(&mut self, delta: Vec2, width: f32, dt: f32) {
         if self.view == View::TopDown {
             self.look = Vec2::ZERO;
             return;
         }
 
-        if delta == Vec2::ZERO {
+        // The first move is the cursor entering the window, measured from wherever the
+        // toolkit last saw it; it is not a head turn.
+        let entering = !self.mouse_seen && delta != Vec2::ZERO;
+        self.mouse_seen |= entering;
+        if delta == Vec2::ZERO || entering {
             self.look_hold -= dt;
         } else {
             self.look_hold = LOOK_HOLD;
-            let turn = Vec2::new(-delta.x, -delta.y) * LOOK_RATE / width.max(1.0);
+            // Chase pitch raises the camera, which looks down, so it takes the mouse inverted.
+            let up = if self.view == View::Chase {
+                delta.y
+            } else {
+                -delta.y
+            };
+            let turn = Vec2::new(-delta.x, up) * LOOK_RATE / width.max(1.0);
             let (min, max) = look_limits(self.view);
             self.look = (self.look + turn).clamp(min, max);
         }
@@ -349,10 +364,31 @@ mod tests {
     }
 
     #[test]
+    fn the_first_mouse_move_only_finds_the_cursor() {
+        let mut cam = Camera::new(View::Chase);
+        cam.look_around(Vec2::new(300.0, 900.0), 640.0, 0.016);
+        assert_eq!(cam.look, Vec2::ZERO);
+        cam.look_around(Vec2::new(0.0, 900.0), 640.0, 0.016);
+        assert!(cam.look.y > 0.0, "later moves turn, however fast");
+    }
+
+    #[test]
+    fn moving_the_mouse_up_swings_the_chase_camera_down() {
+        let mut cam = Camera::new(View::Chase);
+        cam.look_around(Vec2::ONE, 640.0, 0.0);
+        cam.look_around(Vec2::new(0.0, 40.0), 640.0, 0.016);
+        assert!(cam.look.y > 0.0, "mouse down lifts the camera to look down");
+        cam.reset_look();
+        cam.look_around(Vec2::new(0.0, -40.0), 640.0, 0.016);
+        assert!(cam.look.y < 0.0, "mouse up lowers the camera to look up");
+    }
+
+    #[test]
     fn head_look_turns_holds_and_returns() {
         let mut cam = Camera::new(View::Cockpit);
         let pose = PoseData::at(Vec3::new(0.0, 50.0, 0.0), 0.0);
         let ahead = cam.update(&pose, 0.016, 1.6);
+        cam.look_around(Vec2::ONE, 640.0, 0.0);
         cam.look_around(Vec2::new(-160.0, 0.0), 640.0, 0.016);
         assert!(
             cam.look.x > 0.9,
@@ -360,6 +396,8 @@ mod tests {
         );
         let side = cam.update(&pose, 0.016, 1.6);
         assert_ne!(side.view_proj, ahead.view_proj);
+        cam.look_around(Vec2::new(0.0, -40.0), 640.0, 0.016);
+        assert!(cam.look.y > 0.0, "moving the mouse up tilts the head up");
         cam.look_around(Vec2::new(-10_000.0, 0.0), 640.0, 0.016);
         assert!(cam.look.x <= 2.0, "the turn is limited");
         cam.look_around(Vec2::ZERO, 640.0, 0.5);

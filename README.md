@@ -51,6 +51,9 @@ second after it stops. A locked target that is out of sight shows as an arrow on
 screen edge. The top-down view marks every enemy (objective targets in amber), rings the
 gunship, and points to the nearest objective when none is on the map.
 
+Hovering low over sand, the rotor tips throw a ring of sparks from the grit they hit (the
+Kopp–Etchells effect); open ground sparks less, the city little, the sea not at all.
+
 The game renders into a low-resolution canvas (640 × 360 by default, `--res` to change)
 that is scaled up with nearest-neighbour filtering. That gives the chunky pixel look and
 keeps it playable on weak or software GPUs. When the frame rate stays below 24 fps for a few seconds the game draws
