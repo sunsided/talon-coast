@@ -1,9 +1,12 @@
 //! Static scenery built once from the terrain: city blocks with lit windows and streets,
-//! trees on open ground, and the home helipad with its tower and hangar.
+//! roads and bridges between the islands, trees on open ground, and the home helipad with
+//! its tower and hangar.
 //!
 //! Scenery is render-only: it does not collide and does not block line of sight. It keeps
 //! clear of the spots where units spawn, so no unit starts inside a building or a tree.
 //! Units that move (ships, aircraft) may still pass through it.
+
+mod roads;
 
 use glam::{Mat4, Vec2, Vec3};
 
@@ -32,6 +35,9 @@ const PATCH_COUNT: f32 = 8.0;
 /// Distance in metres that trees keep from unit sites.
 const TREE_CLEARANCE: f32 = 28.0;
 
+/// Distance in metres that trees and buildings keep from a road's centreline.
+const ROAD_CLEARANCE: f32 = 10.0;
+
 /// Radius in metres around the base kept free of trees.
 const BASE_CLEARANCE: f32 = 200.0;
 
@@ -59,8 +65,9 @@ pub fn build(terrain: &Terrain, sites: &[Vec2]) -> Scenery {
         trees: Vec::new(),
         lights: MeshBuilder::new(),
     };
-    city(terrain, sites, &mut s);
-    s.trees = trees(terrain, sites);
+    let road = roads::lay(terrain, &mut s.props);
+    city(terrain, sites, &road, &mut s);
+    s.trees = trees(terrain, sites, &road);
     base(terrain, &mut s);
     s
 }
@@ -81,8 +88,9 @@ fn lattice(ix: i32, iz: i32) -> Vec2 {
     Vec2::new(f(ix), f(iz))
 }
 
-/// Lays the city's lot grid: streets on every third row and column, buildings between.
-fn city(t: &Terrain, sites: &[Vec2], s: &mut Scenery) {
+/// Lays the city's lot grid: streets on every third row and column, buildings between,
+/// none of them on a road.
+fn city(t: &Terrain, sites: &[Vec2], road: &[Vec2], s: &mut Scenery) {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the city radius is a few hundred metres"
@@ -97,7 +105,9 @@ fn city(t: &Terrain, sites: &[Vec2], s: &mut Scenery) {
 
             if ix.rem_euclid(STREET_EVERY) == 0 || iz.rem_euclid(STREET_EVERY) == 0 {
                 street(t, center, &mut s.props);
-            } else if clear_of(sites, center, BUILDING_CLEARANCE) {
+            } else if clear_of(sites, center, BUILDING_CLEARANCE)
+                && clear_of(road, center, LOT * 0.5 + ROAD_CLEARANCE)
+            {
                 building(t, center, ix, iz, &mut s.buildings);
             }
         }
@@ -154,9 +164,9 @@ fn building(t: &Terrain, center: Vec2, ix: i32, iz: i32, mesh: &mut MeshBuilder)
     }
 }
 
-/// Scatters trees over natural ground in clumps, away from units, the base and steep
-/// slopes.
-fn trees(t: &Terrain, sites: &[Vec2]) -> Vec<(MeshBuilder, Vec2)> {
+/// Scatters trees over natural ground in clumps, away from units, roads, the base and
+/// steep slopes.
+fn trees(t: &Terrain, sites: &[Vec2], road: &[Vec2]) -> Vec<(MeshBuilder, Vec2)> {
     let size = WORLD_SIZE / PATCH_COUNT;
     let mut patches: Vec<(MeshBuilder, Vec2)> = (0..64)
         .map(|k| {
@@ -173,7 +183,7 @@ fn trees(t: &Terrain, sites: &[Vec2]) -> Vec<(MeshBuilder, Vec2)> {
         for ix in -steps..steps {
             let jitter = Vec2::new(rand(ix, iz, 7), rand(ix, iz, 8)) - 0.5;
             let p = (lattice(ix, iz) + jitter) * TREE_STEP;
-            if grows_a_tree(t, sites, p, ix, iz) {
+            if grows_a_tree(t, sites, p, ix, iz) && clear_of(road, p, ROAD_CLEARANCE) {
                 tree(t, p, ix, iz, &mut patches[patch(p)].0);
             }
         }
