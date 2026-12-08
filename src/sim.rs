@@ -803,7 +803,7 @@ mod tests {
     fn a_destroyed_ship_sinks_and_is_removed() {
         let terrain = Arc::new(Terrain::generate(1));
         let mut sim = Sim::new(Arc::clone(&terrain), 1);
-        garrison::garrison(&mut sim);
+        garrison::garrison(&mut sim, garrison::ALL);
         sim.step(Controls::default());
         let ship = sim
             .battlefield()
