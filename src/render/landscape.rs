@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 
 use crate::noise::{fbm, value2};
 use crate::render::mesh::{MeshBuilder, Rgba, hex, mix, shade};
-use crate::terrain::{CELL, GRID, Terrain, Zone};
+use crate::terrain::{CELL, GRID, Terrain, Zone, smoothstep};
 
 /// Cells along one edge of a terrain chunk.
 pub const CHUNK_CELLS: usize = 32;
@@ -52,7 +52,7 @@ fn chunk(terrain: &Terrain, cx: usize, cz: usize) -> Chunk {
 fn cell(terrain: &Terrain, mesh: &mut MeshBuilder, ix: usize, iz: usize) {
     let corner = |dx: usize, dz: usize| {
         let p = Terrain::grid_to_world(ix + dx, iz + dz);
-        Vec3::new(p.x, terrain.sample(ix + dx, iz + dz), p.y)
+        Vec3::new(p.x, shown_height(terrain.sample(ix + dx, iz + dz)), p.y)
     };
     let [nw, ne, se, sw] = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
     // Alternate the split diagonal so ridges don't all lean the same way.
@@ -66,6 +66,17 @@ fn cell(terrain: &Terrain, mesh: &mut MeshBuilder, ix: usize, iz: usize) {
         let center = (p + q + r) / 3.0;
         mesh.tri(p, q, r, ground_color(terrain, center, n));
     }
+}
+
+/// Metres that the drawn seabed sinks below its true height in the shallows.
+const SHALLOWS_SINK: f32 = 2.0;
+
+/// Height at which ground of true height `h` is drawn. Shallows sink up to
+/// [`SHALLOWS_SINK`] metres, so flat seabed just under the surface does not fight the
+/// water plane for depth at a distance; ground half a metre above the sea keeps its
+/// height.
+fn shown_height(h: f32) -> f32 {
+    h - SHALLOWS_SINK * smoothstep(0.5, -1.0, h)
 }
 
 /// Colour of the ground at `p` with face normal `n`.
@@ -155,4 +166,17 @@ pub fn ocean_floor() -> MeshBuilder {
         hex(0x1d_3f_72),
     );
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shallows_sink_clear_of_the_water_but_dry_land_stays() {
+        assert!((shown_height(0.5) - 0.5).abs() < 1e-6);
+        assert!((shown_height(30.0) - 30.0).abs() < 1e-6);
+        assert!(shown_height(-0.5) < -1.5, "shallows stay near the surface");
+        assert!((shown_height(-20.0) + 22.0).abs() < 1e-6);
+    }
 }

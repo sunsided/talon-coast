@@ -41,7 +41,12 @@ pub fn fly_to(pose: &PoseData, vel: Vec3, goal: &Goal, terrain: &Terrain) -> Con
     // Slow down for sharp turns and on arrival.
     let turn_factor = (1.0 - yaw_err.abs() / 1.5).clamp(0.15, 1.0);
     let arrive_factor = (dist / goal.arrive.max(1.0)).clamp(0.0, 1.0);
-    let want_speed = goal.speed * arrive_factor * turn_factor;
+    let ahead = vel + flat.normalize_or_zero() * 15.0;
+    let want_height = ground_ahead(pose.pos, ahead, terrain) + goal.altitude;
+    // Hold back while short of the height the ground ahead needs, instead of flying into
+    // the slope.
+    let climb_factor = (1.0 - (want_height - pose.pos.y - 6.0) / 20.0).clamp(0.15, 1.0);
+    let want_speed = goal.speed * arrive_factor * turn_factor * climb_factor;
     let want_vel = flat.normalize_or_zero() * want_speed;
 
     // Velocity error in the body's level frame.
@@ -52,7 +57,7 @@ pub fn fly_to(pose: &PoseData, vel: Vec3, goal: &Goal, terrain: &Terrain) -> Con
     let roll = (err.dot(right) * 0.08).clamp(-1.0, 1.0);
 
     Controls {
-        collective: altitude_hold(pose, vel, goal.altitude, terrain),
+        collective: ((want_height - pose.pos.y) * 0.05 - vel.y * 0.25).clamp(-1.0, 1.0),
         pitch,
         roll,
         yaw: (-yaw_err * 2.0).clamp(-1.0, 1.0),
@@ -60,18 +65,16 @@ pub fn fly_to(pose: &PoseData, vel: Vec3, goal: &Goal, terrain: &Terrain) -> Con
     }
 }
 
-/// Collective that holds `altitude` metres above the highest ground in the next few
-/// seconds of flight.
-fn altitude_hold(pose: &PoseData, vel: Vec3, altitude: f32, terrain: &Terrain) -> f32 {
-    let ground = [0.0_f32, 1.5, 3.0, 5.0]
+/// The highest surface under the next few seconds of flight from `pos` at velocity
+/// `ahead`.
+fn ground_ahead(pos: Vec3, ahead: Vec3, terrain: &Terrain) -> f32 {
+    [0.0_f32, 1.5, 3.0, 5.0]
         .iter()
         .map(|t| {
-            let p = pose.pos + vel * *t;
+            let p = pos + ahead * *t;
             terrain.surface(p.x, p.z)
         })
-        .fold(f32::MIN, f32::max);
-    let want = ground + altitude;
-    ((want - pose.pos.y) * 0.05 - vel.y * 0.25).clamp(-1.0, 1.0)
+        .fold(f32::MIN, f32::max)
 }
 
 #[cfg(test)]

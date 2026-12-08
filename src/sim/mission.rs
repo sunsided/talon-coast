@@ -395,6 +395,28 @@ mod tests {
     }
 
     #[test]
+    fn autopilot_never_scrapes_the_ground_away_from_the_pad() {
+        use crate::sim::autopilot::{Autopilot, Task};
+
+        let (mut sim, mut sortie) = Sortie::start(Arc::new(Terrain::generate(1)), 1, 0);
+        let base = sim.battlefield().terrain.base_center;
+        let mut ap = Autopilot::new(&sim);
+        ap.set_task(Task::Destroy(&[UnitKind::Depot]));
+        for _ in 0..(60 * 60) {
+            let c = ap.controls(&sim);
+            sim.step(c);
+            sortie.update(&mut sim);
+            let e = sim
+                .world()
+                .get_aircraft_entity(sim.player.unwrap())
+                .unwrap();
+            let p = e.pose.pos;
+            let away = glam::Vec2::new(p.x, p.z).distance(base) > 60.0;
+            assert!(!(away && e.pilot.landed), "scraped the ground at {p:?}");
+        }
+    }
+
+    #[test]
     fn autopilot_wins_the_lighter_missions() {
         for index in [0, 1, 2, 4] {
             let sortie = fly_on_autopilot(index, 900);
