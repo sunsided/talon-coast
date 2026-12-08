@@ -38,8 +38,7 @@ pub static OPTIONS: OnceLock<Options> = OnceLock::new();
 const MAX_TICKS_PER_FRAME: u8 = 4;
 
 /// Key help shown along the bottom edge in flight.
-const HELP: &str =
-    "WASD CYCLIC  Q/E PEDALS  R/F COLLECTIVE  SPACE GUN  X ROCKETS  Z MISSILE  C VIEW  P AUTO";
+const HELP: &str = "WASD CYCLIC  Q/E PEDALS  R/F COLLECTIVE  SPACE GUN  X ROCKETS  Z MISSILE  C VIEW  P AUTO  MOUSE LOOK";
 
 /// Seconds autoplay lingers on the title, briefing and debrief screens.
 const AUTOPLAY_PAUSE: f32 = 4.0;
@@ -136,6 +135,10 @@ impl Game for TalonCoast {
             fps: 60.0,
             slow_time: 0.0,
         };
+        if let Some(look) = game.options.look {
+            game.camera.hold_look(look);
+        }
+
         game.warp(game.options.warp);
         Ok(game)
     }
@@ -222,6 +225,10 @@ impl TalonCoast {
         }
 
         self.handle_meta_keys(ctx);
+        let (dx, dy) = ctx.input.mouse_delta();
+        let width = px(ctx.gfx.size().0);
+        let real = ctx.time.delta.as_secs_f32();
+        self.camera.look_around(Vec2::new(dx, dy), width, real);
         if self.sortie.outcome == Outcome::Running {
             self.screen_time = 0.0;
         } else if self.screen_time > DEBRIEF_DELAY {
@@ -300,6 +307,7 @@ impl TalonCoast {
         {
             self.camera.view = self.camera.view.next();
             self.camera.snap();
+            self.camera.reset_look();
         }
 
         if input.key_pressed(Key::KeyP) || pad.is_some_and(|g| g.button_pressed(Button::West)) {
@@ -311,7 +319,7 @@ impl TalonCoast {
 
         let scroll = input.scroll().1;
         if scroll != 0.0 {
-            self.camera.zoom = (self.camera.zoom * (1.0 - scroll * 0.1)).clamp(120.0, 900.0);
+            self.camera.zoom = (self.camera.zoom * (1.0 - scroll * 0.1)).clamp(150.0, 1400.0);
         }
     }
 

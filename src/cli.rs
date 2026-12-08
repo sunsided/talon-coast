@@ -15,7 +15,8 @@ talon-coast [options]
   --screenshot PATH          save a screenshot (at --shot-frame) and quit
   --shot-frame N             frame to capture (default 240)
   --exit-after N             quit after N frames
-  --warp SECONDS             simulate this many seconds before the first frame";
+  --warp SECONDS             simulate this many seconds before the first frame
+  --look YAW,PITCH           hold the head turned (degrees, left and up positive)";
 
 /// Parsed options.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +41,8 @@ pub struct Options {
     pub exit_after: Option<u64>,
     /// Seconds to fast-forward the simulation before the first frame.
     pub warp: f32,
+    /// Head-look held fixed for screenshots: yaw and pitch in radians.
+    pub look: Option<glam::Vec2>,
 }
 
 impl Default for Options {
@@ -55,6 +58,7 @@ impl Default for Options {
             shot_frame: 240,
             exit_after: None,
             warp: 0.0,
+            look: None,
         }
     }
 }
@@ -82,6 +86,7 @@ impl Options {
                 "--shot-frame" => o.shot_frame = number(&value()?)?,
                 "--exit-after" => o.exit_after = Some(number(&value()?)?),
                 "--warp" => o.warp = number(&value()?)?,
+                "--look" => o.look = Some(look(&value()?)?),
                 "--help" | "-h" => return Err(USAGE.to_owned()),
                 other => return Err(format!("unknown argument {other}\n{USAGE}")),
             }
@@ -94,6 +99,15 @@ impl Options {
 /// Parses a number, naming the bad text on failure.
 fn number<T: std::str::FromStr>(s: &str) -> Result<T, String> {
     s.parse().map_err(|_| format!("not a number: {s}"))
+}
+
+/// Parses `YAW,PITCH` in degrees into radians.
+fn look(s: &str) -> Result<glam::Vec2, String> {
+    let (yaw, pitch) = s
+        .split_once(',')
+        .ok_or_else(|| format!("expected YAW,PITCH, got {s}"))?;
+    let (yaw, pitch): (f32, f32) = (number(yaw)?, number(pitch)?);
+    Ok(glam::Vec2::new(yaw.to_radians(), pitch.to_radians()))
 }
 
 /// Parses `WxH` with both sides between 64 and 4096.
@@ -126,6 +140,9 @@ mod tests {
         assert_eq!(o.resolution, (320, 180));
         assert_eq!(o.screenshot.as_deref(), Some("a.png"));
         assert_eq!(o.exit_after, Some(9));
+        let o = parse("--look 90,-10").expect("valid");
+        let look = o.look.expect("look");
+        assert!((look.x - std::f32::consts::FRAC_PI_2).abs() < 1e-5 && look.y < 0.0);
     }
 
     #[test]
