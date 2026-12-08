@@ -151,6 +151,26 @@ impl Camera {
     }
 }
 
+/// Projects world point `p` to canvas pixels of a `size` target; `None` when behind the
+/// camera or off screen.
+#[must_use]
+pub fn project(view_proj: Mat4, p: Vec3, size: glam::Vec2) -> Option<glam::Vec2> {
+    let clip = view_proj * p.extend(1.0);
+    if clip.w <= 0.0 {
+        return None;
+    }
+
+    let ndc = clip.truncate() / clip.w;
+    if ndc.x.abs() > 1.0 || ndc.y.abs() > 1.0 {
+        return None;
+    }
+
+    Some(glam::Vec2::new(
+        ndc.x.mul_add(0.5, 0.5) * size.x,
+        (-ndc.y).mul_add(0.5, 0.5) * size.y,
+    ))
+}
+
 /// Seat position relative to the helicopter origin (front seat, pilot's eye height).
 pub const SEAT: Vec3 = Vec3::new(0.0, 1.05, -2.6);
 

@@ -37,6 +37,10 @@ pub struct FlightInfo {
     pub pilot: PilotData,
     /// Hull integrity in `[0, 1]`.
     pub health: f32,
+    /// Rounds left: gun, rockets, missiles (`None` for an empty station).
+    pub ammo: [Option<u32>; 3],
+    /// Locked target: screen position (canvas pixels, if in front) and label.
+    pub lock: Option<(Option<Vec2>, &'static str, f32)>,
 }
 
 /// Compass heading in whole degrees (0 = north, clockwise) for a pose's yaw.
@@ -68,6 +72,55 @@ pub fn draw(p: &mut Painter<'_>, size: Vec2, view: View, info: &FlightInfo) {
         View::Cockpit => cockpit(p, size, info),
         View::Chase | View::TopDown => readouts(p, size, info),
     }
+
+    weapons(p, size, view, info);
+    lock_box(p, info);
+}
+
+/// Remaining ammunition, bottom right (top right of the panel in the cockpit).
+fn weapons(p: &mut Painter<'_>, size: Vec2, view: View, info: &FlightInfo) {
+    let names = ["GUN", "RKT", "MSL"];
+    let y0 = if view == View::Cockpit {
+        size.y * 0.74 + 12.0
+    } else {
+        size.y - 42.0
+    };
+    let x = if view == View::Cockpit {
+        size.x - 90.0
+    } else {
+        size.x - 74.0
+    };
+    for (i, (name, ammo)) in names.iter().zip(info.ammo).enumerate() {
+        let Some(n) = ammo else { continue };
+        let row = f32::from(u8::try_from(i).unwrap_or(0));
+        let color = if n == 0 {
+            Color::hex(0xff_60_40)
+        } else {
+            HUD_GREEN
+        };
+        shadow_text(p, [x, y0 + row * 10.0], &format!("{name} {n:>4}"), color);
+    }
+}
+
+/// Target designation box around the locked target with its type and range.
+fn lock_box(p: &mut Painter<'_>, info: &FlightInfo) {
+    let Some((Some(at), label, range)) = info.lock else {
+        return;
+    };
+    let s = 7.0;
+    let blend = game_toolkit::prelude::BlendMode::Alpha;
+    let red = Color::hex(0xff_50_40);
+    for (a, b) in [
+        ([at.x - s, at.y - s], [at.x + s, at.y - s]),
+        ([at.x + s, at.y - s], [at.x + s, at.y + s]),
+        ([at.x + s, at.y + s], [at.x - s, at.y + s]),
+        ([at.x - s, at.y + s], [at.x - s, at.y - s]),
+    ] {
+        p.line_ex(a, b, 1.0, red, NEEDLE_LAYER, blend);
+    }
+
+    let text = format!("{label} {:.1}KM", range / 1000.0);
+    shadow_text(p, [at.x - s, at.y + s + 3.0], &text, red);
 }
 
 /// Compact text readouts in the lower-left corner for the external views.

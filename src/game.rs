@@ -8,7 +8,7 @@ use glam::Vec2;
 
 use crate::cli::Options;
 use crate::render::Renderer;
-use crate::render::camera::{Camera, View};
+use crate::render::camera::{Camera, CameraFrame, View};
 use crate::render::hud::{self, FlightInfo};
 use crate::sim::autopilot::Autopilot;
 use crate::sim::controls::Controls;
@@ -54,6 +54,7 @@ impl Game for TalonCoast {
         let seed = u32::try_from(options.seed & 0xffff_ffff).unwrap_or(1);
         let terrain = Arc::new(Terrain::generate(seed));
         let mut sim = Sim::new(Arc::clone(&terrain), options.seed);
+        sim.spawn_range();
         let mut renderer = Renderer::new(&ctx.gfx, &terrain);
         if !options.dither {
             renderer.posterize = 0.0;
@@ -90,7 +91,7 @@ impl Game for TalonCoast {
         let pose = self.player_pose();
         let cam = self.camera.update(&pose, dt, size.x / size.y.max(1.0));
         let time = ctx.time.elapsed.as_secs_f32();
-        let info = self.flight_info();
+        let info = self.flight_info(&cam, size);
         let scene = self
             .renderer
             .prepare(&ctx.gfx, &self.sim, &cam, self.camera.view, time);
@@ -202,12 +203,21 @@ impl TalonCoast {
     }
 
     /// Readouts for the HUD, if the player is alive.
-    fn flight_info(&self) -> Option<FlightInfo> {
+    fn flight_info(&self, cam: &CameraFrame, size: Vec2) -> Option<FlightInfo> {
         let e = self.sim.world().get_aircraft_entity(self.sim.player?)?;
-        let terrain = &self.sim.battlefield().terrain;
+        let bf = self.sim.battlefield();
+        let terrain = &bf.terrain;
         let pos = e.pose.pos;
         let vel = e.motion.vel;
+        let a = **e.arsenal;
+        let lock = bf.player_lock.and_then(|id| bf.contact(id)).map(|c| {
+            let screen =
+                crate::render::camera::project(cam.view_proj, c.pos + glam::Vec3::Y * 2.0, size);
+            (screen, c.kind.label(), c.pos.distance(pos))
+        });
         Some(FlightInfo {
+            ammo: [a.gun, a.rockets, a.missiles].map(|w| w.map(|w| w.ammo)),
+            lock,
             pose: **e.pose,
             speed: glam::Vec2::new(vel.x, vel.z).length(),
             climb: vel.y,

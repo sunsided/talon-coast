@@ -1,5 +1,6 @@
 //! Draws the simulation: terrain, sea, sky, units and effects, in any of the three views.
 
+mod actors;
 pub mod camera;
 pub mod gpu;
 pub mod hud;
@@ -14,8 +15,6 @@ use crate::render::camera::{CameraFrame, View};
 use crate::render::gpu::{DrawList, Globals, Gpu, Instance, Material, MeshId, ScenePass};
 use crate::render::mesh::MeshBuilder;
 use crate::sim::Sim;
-use crate::sim::components::{TeamData, UnitKind};
-use crate::sim::ecs::EntityAccess;
 use crate::terrain::Terrain;
 
 /// Mesh handles for everything the scene draws.
@@ -36,6 +35,20 @@ struct Meshes {
     rotor_disc: MeshId,
     /// Tail rotor.
     tail_rotor: MeshId,
+    /// Unit cube (debris, sparks).
+    cube: MeshId,
+    /// Unit octahedron (fire, smoke, flashes).
+    octahedron: MeshId,
+    /// Tracer streak.
+    tracer: MeshId,
+    /// Unguided rocket.
+    rocket: MeshId,
+    /// Guided missile.
+    missile: MeshId,
+    /// Fuel and ammunition depot.
+    depot: MeshId,
+    /// Rubble of a destroyed installation.
+    rubble: MeshId,
 }
 
 /// Lighting and sky colours of the dusk palette.
@@ -102,6 +115,13 @@ impl Renderer {
             rotor: upload(&models::rotor(7.2, 4)),
             rotor_disc: upload(&models::rotor_disc(7.2)),
             tail_rotor: upload(&models::tail_rotor(1.3)),
+            cube: upload(&models::cube()),
+            octahedron: upload(&models::octahedron()),
+            tracer: upload(&models::tracer()),
+            rocket: upload(&models::rocket()),
+            missile: upload(&models::missile()),
+            depot: upload(&models::depot()),
+            rubble: upload(&models::rubble()),
         };
 
         Self {
@@ -125,6 +145,9 @@ impl Renderer {
         self.list.clear();
         self.queue_landscape(camera.eye);
         self.queue_aircraft(sim, view);
+        self.queue_structures(sim);
+        self.queue_shots(sim);
+        self.queue_effects(sim);
         let (w, h) = gfx.size();
         let globals = globals(camera, time, [w, h], self.posterize);
         self.gpu.prepare(gfx, &globals, &mut self.list)
@@ -144,42 +167,6 @@ impl Renderer {
         self.list.solid(self.meshes.ocean_floor, floor);
         let sea = Instance::new(Mat4::IDENTITY, [1.0; 4], Material::Water);
         self.list.blend(self.meshes.water, sea);
-    }
-
-    /// Queues every helicopter with spinning rotors. The player's own airframe is hidden
-    /// in the cockpit view (the 2D cockpit overlay stands in for it).
-    fn queue_aircraft(&mut self, sim: &Sim, view: View) {
-        let world = sim.world();
-        for &id in sim.units() {
-            let Some(e) = world.get_aircraft_entity(id) else {
-                continue;
-            };
-            if view == View::Cockpit && Some(id) == sim.player {
-                continue;
-            }
-
-            let body = match (e.body.kind, **e.team) {
-                (UnitKind::Gunship, TeamData::Blue) => self.meshes.gunship,
-                _ => self.meshes.hind,
-            };
-            let model = Mat4::from_rotation_translation(e.pose.rotation(), e.pose.pos);
-            self.queue_helicopter(body, model, e.pilot.rotor);
-        }
-    }
-
-    /// Queues an airframe at `model` with its rotors at angle `rotor`.
-    fn queue_helicopter(&mut self, body: MeshId, model: Mat4, rotor: f32) {
-        let m = &self.meshes;
-        let lit = |mat: Mat4| Instance::new(mat, [1.0; 4], Material::Lit);
-        let hub = model * Mat4::from_translation(models::ROTOR_HUB);
-        let tail = model * Mat4::from_translation(models::TAIL_HUB);
-        self.list.solid(body, lit(model));
-        self.list
-            .solid(m.rotor, lit(hub * Mat4::from_rotation_y(rotor)));
-        self.list
-            .solid(m.tail_rotor, lit(tail * Mat4::from_rotation_x(rotor * 2.3)));
-        let disc = Instance::new(hub, [1.0; 4], Material::Lit);
-        self.list.blend(m.rotor_disc, disc);
     }
 }
 

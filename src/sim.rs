@@ -43,13 +43,15 @@ use game_toolkit::prelude::game_toolkit_ecs::ChannelQueue;
 use glam::Vec3;
 use sillyecs::EntityId;
 
-use crate::sim::battlefield::{BattlefieldState, Contact, DT, Event};
-use crate::sim::components::{Mode, ParticleData, ParticleKind, TeamData, UnitKind};
+use crate::sim::battlefield::{BattlefieldState, Contact, DT, Event, ShotSpec};
+use crate::sim::components::{
+    Mode, ParticleData, ParticleKind, ProjectileData, TeamData, UnitKind,
+};
 use crate::sim::controls::Controls;
 use crate::sim::ecs::{
     ComponentAccess, ComponentAccessMut, CreateSystem, EntityAccess, MainWorld, MainWorldStates,
-    MotionComponent, NoOpPhaseEvents, ParticleComponent, PoseComponent, WorldCommand,
-    WorldUserCommand, WorldUserCommandHandler,
+    MotionComponent, NoOpPhaseEvents, ParticleComponent, PoseComponent, ProjectileComponent,
+    WorldCommand, WorldUserCommand, WorldUserCommandHandler,
 };
 use crate::terrain::Terrain;
 
@@ -184,6 +186,21 @@ impl Sim {
         self.battlefield().time
     }
 
+    /// Lays out a gunnery range of four depots in front of the base pad, for practice
+    /// before the real missions.
+    pub fn spawn_range(&mut self) {
+        let base = self.battlefield().terrain.base_center;
+        let heading = Vec3::new(-0.6_f32.sin(), 0.0, -0.6_f32.cos());
+        let side = Vec3::new(-heading.z, 0.0, heading.x);
+        let origin = Vec3::new(base.x, 0.0, base.y);
+        for i in 0..4_u8 {
+            let along = 900.0 + 90.0 * f32::from(i);
+            let across = if i % 2 == 0 { -40.0 } else { 40.0 };
+            let pos = origin + heading * along + side * across;
+            self.spawn_unit(UnitKind::Depot, TeamData::Red, pos, f32::from(i));
+        }
+    }
+
     /// Spawns a unit of `kind` for `team` at `pos` (ground units snap to the surface).
     pub fn spawn_unit(&mut self, kind: UnitKind, team: TeamData, pos: Vec3, yaw: f32) -> EntityId {
         let terrain = Arc::clone(&self.world.states.battlefield.terrain);
@@ -213,6 +230,7 @@ impl Sim {
         self.begin_tick(controls);
         self.world.apply_system_phase_sim();
         self.resolve_events();
+        self.update_player_lock();
         self.tick += 1;
     }
 
@@ -264,8 +282,66 @@ impl Sim {
                 size,
             } => self.emit(kind, pos, vel, count, size),
             Event::Destroyed { id, pos, .. } => self.wreck(id, pos, queue),
-            Event::Shot(_) | Event::Fired { .. } => {}
+            Event::Shot(spec) => self.spawn_shot(&spec),
+            Event::Fired { .. } => {}
         }
+    }
+
+    /// Creates a projectile entity for a fired shot.
+    fn spawn_shot(&mut self, shot: &ShotSpec) {
+        let s = weapons::spec(shot.kind);
+        let pose = PoseComponent::new(components::PoseData::at(
+            shot.pos,
+            steering::yaw_toward(shot.vel),
+        ));
+        let motion = MotionComponent::new(components::MotionData { vel: shot.vel });
+        let projectile = ProjectileComponent::new(ProjectileData {
+            kind: shot.kind,
+            team: shot.team,
+            owner: Some(shot.owner),
+            target: shot.target,
+            damage: s.damage,
+            life: s.life,
+        });
+        let id = self.world.spawn_shot_with(pose, motion, projectile);
+        self.shots.push(id);
+    }
+
+    /// Picks the enemy the player's guided missiles will lock on to: the living enemy
+    /// closest to the boresight within 20 degrees and 2.6 km, in line of sight. A lock is
+    /// kept while the target stays within 35 degrees.
+    fn update_player_lock(&mut self) {
+        let Some(e) = self
+            .player
+            .and_then(|id| self.world.get_aircraft_entity(id))
+        else {
+            self.world.states.battlefield.player_lock = None;
+            return;
+        };
+        let (pos, fwd) = (e.pose.pos, e.pose.forward());
+        let bf = &self.world.states.battlefield;
+        let score = |c: &Contact, cone: f32| {
+            let to = c.pos - pos;
+            let dist = to.length();
+            let cos = to.dot(fwd) / dist.max(1.0);
+            (c.alive && c.team == TeamData::Red && dist < 2600.0 && cos > cone).then_some(cos)
+        };
+        let keep = bf
+            .player_lock
+            .and_then(|id| bf.contact(id))
+            .and_then(|c| score(c, 35f32.to_radians().cos()));
+        if keep.is_some() {
+            return;
+        }
+
+        let best = bf
+            .contacts
+            .iter()
+            .filter_map(|c| score(c, 20f32.to_radians().cos()).map(|s| (s, c)))
+            .filter(|(_, c)| bf.terrain.line_of_sight(pos, c.pos + Vec3::Y * 2.0))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, c)| c.id);
+        self.world.states.battlefield.player_lock = best;
     }
 
     /// Removes `id` from the world and from the bookkeeping lists.
@@ -497,5 +573,34 @@ mod tests {
             sim.step(Controls::default());
         }
         assert_eq!(sim.effects().len(), 0);
+    }
+
+    #[test]
+    fn autopilot_destroys_the_practice_range() {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(terrain, 3);
+        sim.spawn_range();
+        let mut ap = autopilot::Autopilot::new(&sim);
+        let mut destroyed = 0;
+        let mut fired = std::collections::HashSet::new();
+        for _ in 0..(60 * 120) {
+            let c = ap.controls(&sim);
+            sim.step(c);
+            for e in &sim.log {
+                match e {
+                    Event::Destroyed {
+                        team: TeamData::Red,
+                        ..
+                    } => destroyed += 1,
+                    Event::Fired { kind, .. } => {
+                        fired.insert(format!("{kind:?}"));
+                    }
+                    _ => {}
+                }
+            }
+            assert!(sim.player.is_some(), "player died at tick {}", sim.tick);
+        }
+        assert_eq!(destroyed, 4, "fired {fired:?}");
+        assert!(fired.len() >= 2, "only fired {fired:?}");
     }
 }

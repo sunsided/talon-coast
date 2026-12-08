@@ -19,11 +19,12 @@ merged or open for review.
 
 ## Weapons and effects (PR 2)
 
-- [ ] Gatling chin gun with tracers
-- [ ] Unguided rocket salvoes
-- [ ] Fire-and-forget guided missiles with target lock
-- [ ] Hits, splash damage, explosions, smoke, fire, debris, water splashes
-- [ ] Crash damage
+- [x] Gatling chin gun with tracers
+- [x] Unguided rocket salvoes
+- [x] Fire-and-forget guided missiles with target lock
+- [x] Hits, splash damage, explosions, smoke, fire, debris, water splashes
+- [x] Crash damage
+- [x] Gunnery range of depots; autopilot attacks locked or nearby targets
 
 ## Enemies (PR 3)
 
