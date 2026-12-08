@@ -1,0 +1,115 @@
+# ECS schema for Talon Coast. build.rs runs sillyecs over this file to generate the world,
+# archetypes and system traits; the component, state and system data types live in
+# `crate::sim::ecs_types`.
+#
+# One manual `Sim` phase is stepped by the game at a fixed rate, so the simulation is
+# deterministic and never reads the wall clock.
+
+states:
+  - name: Battlefield
+    description: Per-tick snapshot of every combatant plus pilot inputs and the event log.
+
+components:
+  - name: Pose
+  - name: Motion
+  - name: Health
+  - name: Team
+  - name: Body
+  - name: Pilot
+  - name: Brain
+  - name: Arsenal
+  - name: Projectile
+  - name: Particle
+  - name: Hull
+
+archetypes:
+  - name: Aircraft
+    description: Helicopters and jets, player and enemy alike.
+    components: [Pose, Motion, Health, Team, Body, Pilot, Brain, Arsenal]
+  - name: Ship
+    description: Surface vessels with turrets and missile launchers.
+    components: [Pose, Motion, Health, Team, Body, Brain, Arsenal, Hull]
+  - name: Structure
+    description: Static ground installations (radar, SAM, AAA, bunkers, depots). Their Motion stays zero.
+    components: [Pose, Motion, Health, Team, Body, Brain, Arsenal]
+  - name: Shot
+    description: Bullets, rockets and guided missiles in flight.
+    components: [Pose, Motion, Projectile]
+  - name: Effect
+    description: Short-lived visual particles (smoke, fire, debris, sparks).
+    components: [Pose, Motion, Particle]
+
+phases:
+  - name: Sim
+    manual: true
+
+systems:
+  - name: Census
+    phase: Sim
+    entities: true
+    inputs: [Pose, Motion, Health, Team, Body]
+    states:
+      - use: Battlefield
+        system: write
+
+  - name: Think
+    phase: Sim
+    entities: true
+    run_after: [Census]
+    inputs: [Pose, Team, Body, Arsenal]
+    outputs: [Brain]
+    states:
+      - use: Battlefield
+        system: read
+
+  - name: Fly
+    phase: Sim
+    run_after: [Think]
+    inputs: [Brain, Body]
+    outputs: [Pose, Motion, Pilot]
+    states:
+      - use: Battlefield
+        system: read
+
+  - name: Sail
+    phase: Sim
+    run_after: [Think]
+    inputs: [Brain, Hull]
+    outputs: [Pose, Motion]
+    stateless: true
+
+  - name: Fire
+    phase: Sim
+    entities: true
+    run_after: [Fly, Sail]
+    inputs: [Pose, Team, Brain, Body]
+    outputs: [Arsenal]
+    states:
+      - use: Battlefield
+        system: write
+
+  - name: Ballistics
+    phase: Sim
+    entities: true
+    run_after: [Fire]
+    outputs: [Pose, Motion, Projectile]
+    states:
+      - use: Battlefield
+        system: write
+
+  - name: Fade
+    phase: Sim
+    entities: true
+    outputs: [Pose, Motion, Particle]
+    states:
+      - use: Battlefield
+        system: write
+
+worlds:
+  - name: Main
+    archetypes: [Aircraft, Ship, Structure, Shot, Effect]
+
+paths:
+  components: crate::sim::ecs_types
+  states: crate::sim::ecs_types
+  systems: crate::sim::ecs_types

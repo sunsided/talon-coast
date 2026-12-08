@@ -1,0 +1,51 @@
+[package]
+name = "helicopter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Talon Coast: a procedural attack-helicopter game built on game-toolkit and sillyecs."
+license = "EUPL-1.2"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "talon-coast"
+path = "src/main.rs"
+
+[dependencies]
+game-toolkit = { version = "0.11.5", features = ["ecs"] }
+sillyecs = "0.2.1"
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+env_logger = "0.11"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sillyecs = { version = "0.2.1", features = ["wasm"] }
+
+[build-dependencies]
+sillyecs-build = "0.2.1"
+
+[lints.rust]
+# `deny`, not `forbid`: the sillyecs-generated code scopes its own allow.
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"
+dbg_macro = "warn"
+todo = "warn"
+
+# Dependencies are optimized even in dev builds: wgpu and the toolkit are painfully slow
+# unoptimized, while the game's own code keeps compiling fast.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
