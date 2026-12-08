@@ -73,7 +73,10 @@ pub fn title(p: &mut Painter<'_>, size: Vec2, selected: usize, autoplay: bool) {
     panel(
         p,
         Vec2::new(cx - 120.0, top - 10.0),
-        Vec2::new(240.0, 14.0 + 14.0 * 4.0),
+        Vec2::new(
+            240.0,
+            14.0 + 14.0 * f32::from(u8::try_from(MISSIONS.len()).unwrap_or(0)),
+        ),
     );
     for (i, m) in MISSIONS.iter().enumerate() {
         let row = f32::from(u8::try_from(i).unwrap_or(0));

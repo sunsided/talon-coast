@@ -57,7 +57,7 @@ pub struct Mission {
 }
 
 /// The campaign, in order.
-pub const MISSIONS: [Mission; 4] = [
+pub const MISSIONS: [Mission; 6] = [
     Mission {
         name: "RANGE DAY",
         briefing: &[
@@ -87,6 +87,27 @@ pub const MISSIONS: [Mission; 4] = [
         forces: &[UnitKind::Radar, UnitKind::Sam, UnitKind::Hind],
     },
     Mission {
+        name: "CLEAR SKIES",
+        briefing: &[
+            "TWO HELICOPTERS AND A FIGHTER HOLD THE AIR OVER",
+            "THE CITY, VECTORED BY THE RADAR ON THE HILL.",
+            "SHOOT THEM ALL DOWN. KEEP CLEAR OF THE FLAK.",
+        ],
+        objectives: &[
+            Objective::Destroy(
+                "SHOOT DOWN THE AIR PATROL",
+                &[UnitKind::Hind, UnitKind::Fighter],
+            ),
+            Objective::Return,
+        ],
+        forces: &[
+            UnitKind::Radar,
+            UnitKind::Flak,
+            UnitKind::Hind,
+            UnitKind::Fighter,
+        ],
+    },
+    Mission {
         name: "HARBOUR STRIKE",
         briefing: &[
             "A MISSILE FRIGATE AND TWO PATROL BOATS GUARD",
@@ -107,6 +128,20 @@ pub const MISSIONS: [Mission; 4] = [
             UnitKind::PatrolBoat,
             UnitKind::Fighter,
         ],
+    },
+    Mission {
+        name: "BUNKER LINE",
+        briefing: &[
+            "A LINE OF BUNKERS FACES OUR BASE, SUPPLIED FROM",
+            "TWO DEPOTS IN THE CITY. CRACK THE BUNKERS, THEN",
+            "CUT THEIR SUPPLY. FLAK COVERS THE CITY.",
+        ],
+        objectives: &[
+            Objective::Destroy("DESTROY THE BUNKERS", &[UnitKind::Bunker]),
+            Objective::Destroy("DESTROY THE DEPOTS", &[UnitKind::Depot]),
+            Objective::Return,
+        ],
+        forces: &[UnitKind::Bunker, UnitKind::Depot, UnitKind::Flak],
     },
     Mission {
         name: "HAMMERFALL",
@@ -360,8 +395,8 @@ mod tests {
     }
 
     #[test]
-    fn autopilot_wins_the_first_two_missions() {
-        for index in [0, 1] {
+    fn autopilot_wins_the_lighter_missions() {
+        for index in [0, 1, 2, 4] {
             let sortie = fly_on_autopilot(index, 900);
             assert_eq!(
                 sortie.outcome,
