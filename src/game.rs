@@ -18,6 +18,7 @@ use std::sync::{Arc, OnceLock};
 use game_toolkit::prelude::{Button, Color, Context, Frame, Game, Key, Painter, Result};
 use glam::Vec2;
 
+use crate::audio::Sounds;
 use crate::cli::Options;
 use crate::render::camera::{Camera, View};
 use crate::render::{Renderer, hud, screens};
@@ -75,6 +76,8 @@ pub struct TalonCoast {
     camera: Camera,
     /// Autopilot, flying while `Some`.
     autopilot: Option<Autopilot>,
+    /// Sound effects and the rotor loop.
+    sounds: Sounds,
     /// Which screen is showing.
     screen: Screen,
     /// Mission highlighted on the title screen.
@@ -111,6 +114,7 @@ impl Game for TalonCoast {
         let mut game = Self {
             camera: Camera::new(options.view),
             autopilot: piloted.then(|| Autopilot::new(&sim)),
+            sounds: Sounds::new(),
             options,
             terrain,
             sim,
@@ -142,6 +146,7 @@ impl Game for TalonCoast {
             self.advance(dt, controls);
         }
 
+        self.sounds.play(ctx.audio.as_mut(), dt);
         if dt > 0.0 {
             self.fps += (1.0 / dt - self.fps) * 0.05;
         }
@@ -311,6 +316,8 @@ impl TalonCoast {
     fn step(&mut self, controls: Controls) {
         self.sim.step(controls);
         self.sortie.update(&mut self.sim);
+        let listener = self.player_pose().pos;
+        self.sounds.collect(&self.sim, listener);
     }
 
     /// Fast-forwards the simulation by `secs` seconds before the first frame (for
