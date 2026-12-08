@@ -3,6 +3,8 @@
 //! Model space: metres, nose along `-z`, up `+y`, origin at the centre of mass. Rotors are
 //! separate meshes so the renderer can spin them.
 
+pub mod enemies;
+
 use glam::{Mat4, Vec3};
 
 use crate::render::mesh::{MeshBuilder, Rgba, hex, shade};
