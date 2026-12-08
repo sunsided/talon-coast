@@ -414,7 +414,9 @@ impl Sim {
                     && bf.terrain.line_of_sight(eye, b.pos)
             })
         });
-        self.world.states.battlefield.alarm = spotted;
+        if spotted {
+            self.world.states.battlefield.alarm = true;
+        }
     }
 
     /// Removes `id` from the world and from the bookkeeping lists.
@@ -795,5 +797,34 @@ mod tests {
         let a = run();
         assert!(!a.is_empty(), "nothing happened");
         assert_eq!(a, run());
+    }
+
+    #[test]
+    fn a_destroyed_ship_sinks_and_is_removed() {
+        let terrain = Arc::new(Terrain::generate(1));
+        let mut sim = Sim::new(Arc::clone(&terrain), 1);
+        garrison::garrison(&mut sim);
+        sim.step(Controls::default());
+        let ship = sim
+            .battlefield()
+            .contacts
+            .iter()
+            .find(|c| c.kind == UnitKind::Frigate)
+            .expect("frigate")
+            .id;
+        let mut queue = Vec::new();
+        sim.damage(ship, 1.0e6, TeamData::Blue, &mut queue);
+        for event in queue.clone() {
+            sim.apply_event(event, &mut queue);
+        }
+
+        for _ in 0..(60 * 30) {
+            sim.step(Controls::default());
+        }
+
+        assert!(
+            sim.world().get_ship_entity(ship).is_none(),
+            "wreck still afloat"
+        );
     }
 }
