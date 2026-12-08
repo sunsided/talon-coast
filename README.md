@@ -42,7 +42,7 @@ cargo run --release -- --help               # all options
 | Select / launch | ↑ ↓, Enter | A |
 | Back to title | Esc | |
 
-Four missions run from a gunnery range to a strike on the whole garrison. Each sortie has
+Six missions run from a gunnery range to a strike on the whole garrison. Each sortie has
 three gunships; land on the base pad to repair and rearm, and land there again to finish.
 
 Moving the mouse turns the pilot's head in the cockpit, or swings the chase camera around
