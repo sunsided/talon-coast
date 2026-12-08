@@ -178,6 +178,13 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 impl Gpu {
     /// Creates pipelines and buffers for the toolkit's current target format.
     #[must_use]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::arc_with_non_send_sync,
+            reason = "wgpu handles are not Send on wasm, which runs on one thread anyway"
+        )
+    )]
     pub fn new(gfx: &Graphics) -> Self {
         let device = gfx.device();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -279,6 +286,13 @@ impl Gpu {
     }
 
     /// Moves meshes uploaded since the last frame into the shared table.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::arc_with_non_send_sync,
+            reason = "wgpu handles are not Send on wasm, which runs on one thread anyway"
+        )
+    )]
     fn flush_pending(&mut self) {
         if self.pending.is_empty() {
             return;
