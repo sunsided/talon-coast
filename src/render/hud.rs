@@ -4,6 +4,10 @@
 //! Coordinates are canvas pixels with the origin top-left. Text uses the toolkit's
 //! built-in 5 x 7 pixel font so it stays on the canvas grid.
 
+mod scope;
+
+pub use scope::{Blip, SCOPE_RANGE};
+
 use game_toolkit::prelude::{Color, Painter};
 use glam::Vec2;
 
@@ -23,7 +27,7 @@ const GAUGE_LAYER: i16 = 11;
 const NEEDLE_LAYER: i16 = 12;
 
 /// What the flight readouts show.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct FlightInfo {
     /// The player's pose.
     pub pose: PoseData,
@@ -43,6 +47,8 @@ pub struct FlightInfo {
     pub missile_warning: bool,
     /// The enemy radar network has raised the alarm.
     pub alarm: bool,
+    /// Enemies for the radar scope.
+    pub blips: Vec<Blip>,
     /// Locked target: screen position (canvas pixels, if in front) and label.
     pub lock: Option<(Option<Vec2>, &'static str, f32)>,
 }
@@ -79,6 +85,16 @@ pub fn draw(p: &mut Painter<'_>, size: Vec2, view: View, info: &FlightInfo) {
 
     weapons(p, size, view, info);
     lock_box(p, info);
+    let (center, radius) = if view == View::Cockpit {
+        let panel_top = size.y * 0.74;
+        (
+            Vec2::new(size.x * 0.11, panel_top + (size.y - panel_top) * 0.5),
+            (size.y - panel_top) * 0.38,
+        )
+    } else {
+        (Vec2::new(size.x - 130.0, size.y - 46.0), 30.0)
+    };
+    scope::scope(p, center, radius, &info.blips);
     warnings(p, size, info);
 }
 

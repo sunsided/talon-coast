@@ -8,7 +8,7 @@ pub const USAGE: &str = "\
 talon-coast [options]
   --view cockpit|chase|top   start in this camera view (default chase)
   --autoplay                 let the autopilot fly and fight
-  --mission N                start mission N (1-based)
+  --mission N                skip the title and fly mission N (1-based)
   --seed N                   world seed (default 1)
   --res WxH                  internal render resolution (default 640x360)
   --no-dither                disable the posterised pixel look
@@ -24,8 +24,8 @@ pub struct Options {
     pub view: View,
     /// Whether the autopilot flies from the start.
     pub autoplay: bool,
-    /// Zero-based mission index.
-    pub mission: usize,
+    /// Zero-based mission to fly straight away, skipping the title screen.
+    pub mission: Option<usize>,
     /// World seed.
     pub seed: u64,
     /// Internal render resolution.
@@ -47,7 +47,7 @@ impl Default for Options {
         Self {
             view: View::Chase,
             autoplay: false,
-            mission: 0,
+            mission: None,
             seed: 1,
             resolution: (640, 360),
             dither: true,
@@ -74,7 +74,7 @@ impl Options {
             match arg.as_str() {
                 "--view" => o.view = View::parse(&value()?).ok_or("unknown view")?,
                 "--autoplay" => o.autoplay = true,
-                "--mission" => o.mission = number::<usize>(&value()?)?.saturating_sub(1),
+                "--mission" => o.mission = Some(number::<usize>(&value()?)?.saturating_sub(1)),
                 "--seed" => o.seed = number(&value()?)?,
                 "--res" => o.resolution = resolution(&value()?)?,
                 "--no-dither" => o.dither = false,

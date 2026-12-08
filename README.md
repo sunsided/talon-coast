@@ -12,8 +12,9 @@ sound is generated at start-up: the repository contains no asset files.
 ## Running
 
 ```sh
-cargo run --release                         # fly yourself
-cargo run --release -- --autoplay           # watch the autopilot
+cargo run --release                         # pick a mission and fly it yourself
+cargo run --release -- --autoplay           # watch the autopilot fly the campaign
+cargo run --release -- --mission 2          # skip the title, fly mission 2
 cargo run --release -- --view cockpit       # start in the cockpit (also: chase, top)
 cargo run --release -- --help               # all options
 ```
@@ -29,6 +30,11 @@ cargo run --release -- --help               # all options
 | Change view | C | Y |
 | Autopilot | P | X |
 | Top-down zoom | mouse wheel | |
+| Select / launch | ↑ ↓, Enter | A |
+| Back to title | Esc | |
+
+Four missions run from a gunnery range to a strike on the whole garrison. Each sortie has
+three gunships; land on the base pad to repair and rearm, and land there again to finish.
 
 The game renders into a low-resolution canvas (640 × 360 by default, `--res` to change)
 that is scaled up with nearest-neighbour filtering. That gives the chunky pixel look and
