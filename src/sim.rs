@@ -42,7 +42,7 @@ sillyecs::include_ecs!(
 use std::sync::Arc;
 
 use game_toolkit::prelude::game_toolkit_ecs::ChannelQueue;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use sillyecs::EntityId;
 
 use crate::sim::battlefield::{BattlefieldState, Contact, DT, Event, ShotSpec};
@@ -201,13 +201,8 @@ impl Sim {
     /// before the real missions.
     pub fn spawn_range(&mut self) {
         let base = self.battlefield().terrain.base_center;
-        let heading = Vec3::new(-0.6_f32.sin(), 0.0, -0.6_f32.cos());
-        let side = Vec3::new(-heading.z, 0.0, heading.x);
-        let origin = Vec3::new(base.x, 0.0, base.y);
-        for i in 0..4_u8 {
-            let along = 900.0 + 90.0 * f32::from(i);
-            let across = if i % 2 == 0 { -40.0 } else { 40.0 };
-            let pos = origin + heading * along + side * across;
+        for (i, p) in (0_u8..).zip(range_sites(base)) {
+            let pos = Vec3::new(p.x, 0.0, p.y);
             self.spawn_unit(UnitKind::Depot, TeamData::Red, pos, f32::from(i));
         }
     }
@@ -650,6 +645,19 @@ fn reload(w: &mut components::Weapon, max: u32, per_second: f32, tick: u64) {
     )]
     let add = add as u32;
     w.ammo = w.ammo.saturating_add(add).min(max);
+}
+
+/// Map-plane positions of the gunnery-range depots, staggered down range from the pad
+/// along the gunship's spawn heading.
+#[must_use]
+pub fn range_sites(base: Vec2) -> [Vec2; 4] {
+    let heading = Vec2::new(-0.6_f32.sin(), -0.6_f32.cos());
+    let side = Vec2::new(-heading.y, heading.x);
+    std::array::from_fn(|i| {
+        let across = if i % 2 == 0 { -40.0 } else { 40.0 };
+        let down = 900.0 + 90.0 * f32::from(u8::try_from(i).unwrap_or(0));
+        base + heading * down + side * across
+    })
 }
 
 #[cfg(test)]

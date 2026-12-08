@@ -7,6 +7,7 @@ pub mod hud;
 pub mod landscape;
 pub mod mesh;
 pub mod models;
+pub mod scenery;
 pub mod screens;
 
 use game_toolkit::prelude::Graphics;
@@ -27,6 +28,14 @@ struct Meshes {
     water: MeshId,
     /// Deep seabed beyond the map.
     ocean_floor: MeshId,
+    /// City and base buildings.
+    buildings: MeshId,
+    /// Streets and the helipad.
+    props: MeshId,
+    /// Tree patches with their centres.
+    trees: Vec<(MeshId, Vec2)>,
+    /// Landing lights.
+    lights: MeshId,
     /// Player gunship airframe.
     gunship: MeshId,
     /// Enemy helicopter airframe.
@@ -103,6 +112,10 @@ pub const DUSK: Atmosphere = Atmosphere {
     horizon: [0.98, 0.72, 0.58],
 };
 
+/// Default distance in metres from the camera to a tree patch's centre within which
+/// it is drawn: about two patches, a little beyond the trees' visible size.
+pub const TREE_RANGE: f32 = 1700.0;
+
 /// Terrain chunks further than this from the camera are skipped, in metres.
 const CHUNK_CULL: f32 = 7000.0;
 
@@ -116,6 +129,8 @@ pub struct Renderer {
     list: DrawList,
     /// Posterise levels for the pixel look; 0 disables it.
     pub posterize: f32,
+    /// Distance in metres up to which tree patches are drawn; lowered on slow machines.
+    pub tree_range: f32,
 }
 
 impl Renderer {
@@ -123,6 +138,7 @@ impl Renderer {
     #[must_use]
     pub fn new(gfx: &Graphics, terrain: &Terrain) -> Self {
         let mut gpu = Gpu::new(gfx);
+        let scenery = scenery::build(terrain, &unit_sites(terrain));
         let mut upload = |m: &MeshBuilder| gpu.upload(gfx, m);
         let terrain_meshes = landscape::chunks(terrain)
             .iter()
@@ -132,6 +148,10 @@ impl Renderer {
             terrain: terrain_meshes,
             water: upload(&landscape::water()),
             ocean_floor: upload(&landscape::ocean_floor()),
+            buildings: upload(&scenery.buildings),
+            props: upload(&scenery.props),
+            trees: scenery.trees.iter().map(|(m, c)| (upload(m), *c)).collect(),
+            lights: upload(&scenery.lights),
             gunship: upload(&models::gunship(&models::PLAYER_LIVERY)),
             hind: upload(&models::gunship(&models::ENEMY_LIVERY)),
             rotor: upload(&models::rotor(7.2, 4)),
@@ -161,6 +181,7 @@ impl Renderer {
             meshes,
             list: DrawList::default(),
             posterize: 28.0,
+            tree_range: TREE_RANGE,
         }
     }
 
@@ -198,9 +219,31 @@ impl Renderer {
 
         let floor = Instance::new(Mat4::IDENTITY, [1.0; 4], Material::Lit);
         self.list.solid(self.meshes.ocean_floor, floor);
+        let m = &self.meshes;
+        let city = Instance::new(Mat4::IDENTITY, [1.0; 4], Material::Building);
+        self.list.solid(m.buildings, city);
+        self.list.solid(m.props, floor);
+        for &(mesh, center) in &m.trees {
+            if center.distance(ground) < self.tree_range {
+                self.list.solid(mesh, floor);
+            }
+        }
+
+        let lights = Instance::new(Mat4::IDENTITY, [1.0; 4], Material::Glow).glow(1.0);
+        self.list.solid(m.lights, lights);
         let sea = Instance::new(Mat4::IDENTITY, [1.0; 4], Material::Water);
         self.list.blend(self.meshes.water, sea);
     }
+}
+
+/// Every spot where a unit spawns, for scenery to keep clear of; moving units may still
+/// pass through scenery later.
+fn unit_sites(terrain: &Terrain) -> Vec<Vec2> {
+    let garrison = crate::sim::garrison::sites(terrain)
+        .into_iter()
+        .map(|s| s.1);
+    let range = crate::sim::range_sites(terrain.base_center);
+    garrison.chain(range).collect()
 }
 
 /// Fills the uniform block for `camera` at `time` seconds.

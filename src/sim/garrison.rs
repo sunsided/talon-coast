@@ -34,57 +34,56 @@ pub const ALL: &[UnitKind] = &[
 pub fn garrison(sim: &mut Sim, forces: &[UnitKind]) {
     let terrain = std::sync::Arc::clone(&sim.battlefield().terrain);
     let t = &*terrain;
-    let city = t.city_center;
-    let to_base = (t.base_center - city).normalize_or(Vec2::X);
-    let mut put = |kind, p: Vec2, height: f32| {
+    let yaw = angle((t.base_center - t.city_center).normalize_or(Vec2::X));
+    for (kind, p, height) in sites(t) {
         if forces.contains(&kind) {
             let at = Vec3::new(p.x, t.surface(p.x, p.y) + height, p.y);
-            sim.spawn_unit(kind, TeamData::Red, at, angle(to_base));
+            sim.spawn_unit(kind, TeamData::Red, at, yaw);
         }
+    }
+}
+
+/// Where every unit of the full garrison starts: kind, map-plane position and height
+/// above the surface. Scenery keeps clear of these spawn spots.
+#[must_use]
+pub fn sites(t: &Terrain) -> Vec<(UnitKind, Vec2, f32)> {
+    let city = t.city_center;
+    let to_base = (t.base_center - city).normalize_or(Vec2::X);
+    let ring = |kind, degrees: &[f32], reach: f32| -> Vec<(UnitKind, Vec2, f32)> {
+        degrees
+            .iter()
+            .map(|&deg| (kind, land_toward(t, city, rotate(to_base, deg), reach), 0.0))
+            .collect()
     };
 
-    put(UnitKind::Radar, radar_site(t), 0.0);
-    for deg in [130.0, 180.0, 230.0] {
-        put(
-            UnitKind::Sam,
-            land_toward(t, city, rotate(to_base, deg), 520.0),
-            0.0,
-        );
-    }
-    for deg in [45.0, 135.0, 225.0, 315.0] {
-        put(
-            UnitKind::Flak,
-            land_toward(t, city, rotate(to_base, deg), 300.0),
-            0.0,
-        );
-    }
-    for deg in [-28.0, 0.0, 28.0] {
-        put(
-            UnitKind::Bunker,
-            land_toward(t, city, rotate(to_base, deg), 620.0),
-            0.0,
-        );
-    }
+    let mut out = vec![(UnitKind::Radar, radar_site(t), 0.0)];
+    out.extend(ring(UnitKind::Sam, &[130.0, 180.0, 230.0], 520.0));
+    out.extend(ring(UnitKind::Flak, &[45.0, 135.0, 225.0, 315.0], 300.0));
+    out.extend(ring(UnitKind::Bunker, &[-28.0, 0.0, 28.0], 620.0));
     for deg in [90.0, 270.0] {
-        put(UnitKind::Depot, city + rotate(to_base, deg) * 140.0, 0.0);
+        out.push((UnitKind::Depot, city + rotate(to_base, deg) * 140.0, 0.0));
     }
+
     for (kind, near, far, loop_r) in [
         (UnitKind::Frigate, 1400.0, 2800.0, FRIGATE_LOOP),
         (UnitKind::PatrolBoat, 900.0, 2000.0, BOAT_LOOP),
         (UnitKind::PatrolBoat, 1500.0, 2600.0, BOAT_LOOP),
     ] {
         if let Some(p) = sea_spot(t, city, near, far, loop_r) {
-            put(kind, p, 0.0);
+            out.push((kind, p, 0.0));
         }
     }
 
-    for (kind, offset, height) in [
-        (UnitKind::Hind, rotate(to_base, 60.0) * 350.0, 80.0),
-        (UnitKind::Hind, rotate(to_base, -60.0) * 350.0, 80.0),
-        (UnitKind::Fighter, rotate(to_base, 180.0) * 1500.0, 450.0),
-    ] {
-        put(kind, city + offset, height);
-    }
+    out.extend([
+        (UnitKind::Hind, city + rotate(to_base, 60.0) * 350.0, 80.0),
+        (UnitKind::Hind, city + rotate(to_base, -60.0) * 350.0, 80.0),
+        (
+            UnitKind::Fighter,
+            city + rotate(to_base, 180.0) * 1500.0,
+            450.0,
+        ),
+    ]);
+    out
 }
 
 /// Yaw that faces along the map-plane direction `d`.

@@ -18,6 +18,7 @@ use std::sync::{Arc, OnceLock};
 use game_toolkit::prelude::{Button, Color, Context, Frame, Game, Key, Painter, Result};
 use glam::Vec2;
 
+use crate::audio::Sounds;
 use crate::cli::Options;
 use crate::render::camera::{Camera, View};
 use crate::render::{Renderer, hud, screens};
@@ -42,6 +43,12 @@ const HELP: &str =
 
 /// Seconds autoplay lingers on the title, briefing and debrief screens.
 const AUTOPLAY_PAUSE: f32 = 4.0;
+
+/// Frame rate below which scenery detail is reduced.
+const SLOW_FPS: f32 = 24.0;
+
+/// Seconds the frame rate must stay low before each reduction.
+const SLOW_PATIENCE: f32 = 3.0;
 
 /// Seconds between the end of a sortie and the debrief.
 const DEBRIEF_DELAY: f32 = 3.0;
@@ -75,6 +82,8 @@ pub struct TalonCoast {
     camera: Camera,
     /// Autopilot, flying while `Some`.
     autopilot: Option<Autopilot>,
+    /// Sound effects and the rotor loop.
+    sounds: Sounds,
     /// Which screen is showing.
     screen: Screen,
     /// Mission highlighted on the title screen.
@@ -87,6 +96,8 @@ pub struct TalonCoast {
     frame: u64,
     /// Smoothed frames per second, for the HUD.
     fps: f32,
+    /// Seconds the frame rate has stayed below [`SLOW_FPS`].
+    slow_time: f32,
 }
 
 impl Game for TalonCoast {
@@ -111,6 +122,7 @@ impl Game for TalonCoast {
         let mut game = Self {
             camera: Camera::new(options.view),
             autopilot: piloted.then(|| Autopilot::new(&sim)),
+            sounds: Sounds::new(),
             options,
             terrain,
             sim,
@@ -122,13 +134,16 @@ impl Game for TalonCoast {
             accumulator: 0.0,
             frame: 0,
             fps: 60.0,
+            slow_time: 0.0,
         };
         game.warp(game.options.warp);
         Ok(game)
     }
 
     fn update(&mut self, ctx: &mut Context, dt: f32) {
-        self.screen_time += dt;
+        // `dt` is capped for the simulation; timers and the frame rate use real time.
+        let real = ctx.time.delta.as_secs_f32();
+        self.screen_time += real;
         match self.screen {
             Screen::Title => self.title_input(ctx),
             Screen::Briefing => self.briefing_input(ctx),
@@ -142,9 +157,8 @@ impl Game for TalonCoast {
             self.advance(dt, controls);
         }
 
-        if dt > 0.0 {
-            self.fps += (1.0 / dt - self.fps) * 0.05;
-        }
+        self.sounds.play(ctx.audio.as_mut(), real);
+        self.track_frame_rate(real);
     }
 
     fn render(&mut self, ctx: &mut Context, frame: &mut Frame) {
@@ -230,6 +244,28 @@ impl TalonCoast {
         }
     }
 
+    /// Smooths the frame rate and, while it stays below [`SLOW_FPS`], draws trees over a
+    /// shorter range, down to none.
+    /// Frames longer than a quarter second (a hidden or stalled window) are ignored, so
+    /// they cannot strip the trees; the range is never raised again.
+    fn track_frame_rate(&mut self, real: f32) {
+        if real <= 0.0 || real > 0.25 {
+            return;
+        }
+
+        self.fps += (1.0 / real - self.fps) * 0.05;
+        self.slow_time = if self.fps < SLOW_FPS {
+            self.slow_time + real
+        } else {
+            0.0
+        };
+        if self.slow_time > SLOW_PATIENCE && self.renderer.tree_range > 0.0 {
+            self.slow_time = 0.0;
+            let range = self.renderer.tree_range * 0.5;
+            self.renderer.tree_range = if range < 500.0 { 0.0 } else { range };
+        }
+    }
+
     /// Whether autoplay should leave the current screen on its own.
     fn autoplay_due(&self) -> bool {
         self.options.autoplay && self.screen_time > AUTOPLAY_PAUSE
@@ -311,6 +347,8 @@ impl TalonCoast {
     fn step(&mut self, controls: Controls) {
         self.sim.step(controls);
         self.sortie.update(&mut self.sim);
+        let listener = self.player_pose().pos;
+        self.sounds.collect(&self.sim, listener);
     }
 
     /// Fast-forwards the simulation by `secs` seconds before the first frame (for

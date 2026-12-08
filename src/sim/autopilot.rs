@@ -324,21 +324,21 @@ fn attack(pose: &PoseData, vel: Vec3, t: &Contact, sim: &Sim) -> Controls {
     )]
     let sway = Quat::from_rotation_y(0.3 * (sim.time() * 0.2).sin() as f32);
     let standoff = t.pos - sway * flat.normalize_or(Vec3::Z) * STANDOFF;
+    // Point the nose at whatever the fire-control system has locked: usually the focus,
+    // sometimes a nearer enemy in the way, which is worth hitting too.
+    let locked = sim
+        .battlefield()
+        .player_lock
+        .and_then(|id| sim.battlefield().contact(id));
     let goal = Goal {
         target: standoff,
         altitude: firing_height(standoff, t.pos, sim),
         speed: 40.0,
         arrive: 200.0,
-        face: Some(t.pos),
+        face: Some(locked.map_or(t.pos, |l| l.pos)),
     };
     let mut c = fly_to(pose, vel, &goal, &sim.battlefield().terrain);
-    // Shoot whatever the fire-control system has locked once it sits on the nose: usually
-    // the focus, sometimes a nearer enemy in the way, which is worth hitting too.
-    let Some(locked) = sim
-        .battlefield()
-        .player_lock
-        .and_then(|id| sim.battlefield().contact(id))
-    else {
+    let Some(locked) = locked else {
         return c;
     };
     let aim = locked.pos - pose.pos;
