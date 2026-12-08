@@ -19,6 +19,9 @@ fn lit(model: Mat4) -> Instance {
     Instance::new(model, [1.0; 4], Material::Lit)
 }
 
+/// How much larger aircraft are drawn in the top-down view, so they read at map scale.
+const ARCADE_SCALE: f32 = 2.2;
+
 impl Renderer {
     /// Queues every helicopter with spinning rotors. The player's own airframe is hidden
     /// in the cockpit view (the 2D cockpit overlay stands in for it).
@@ -32,7 +35,16 @@ impl Renderer {
                 continue;
             }
 
-            let model = Mat4::from_rotation_translation(e.pose.rotation(), e.pose.pos);
+            let scale = if view == View::TopDown {
+                ARCADE_SCALE
+            } else {
+                1.0
+            };
+            let model = Mat4::from_scale_rotation_translation(
+                Vec3::splat(scale),
+                e.pose.rotation(),
+                e.pose.pos,
+            );
             match (e.body.kind, **e.team) {
                 (UnitKind::Fighter, _) => self.list.solid(self.meshes.fighter, lit(model)),
                 (UnitKind::Gunship, TeamData::Blue) => {

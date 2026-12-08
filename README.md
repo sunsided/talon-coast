@@ -13,7 +13,7 @@ sound is generated at start-up: the game loads no asset files.
 |---|---|
 | ![Title screen](docs/screenshots/title.png) | ![Cockpit view](docs/screenshots/cockpit.png) |
 | ![Chase view over the coast](docs/screenshots/chase.png) | ![A kill in the chase view](docs/screenshots/combat.png) |
-| ![Top-down arcade view](docs/screenshots/top.png) | |
+| ![Top-down arcade view with map markers](docs/screenshots/top.png) | ![Looking left from the cockpit](docs/screenshots/headlook.png) |
 
 Screenshots taken with `task shots` while the autopilot flies.
 
@@ -37,12 +37,19 @@ cargo run --release -- --help               # all options
 | Missile | Z, middle mouse | left bumper |
 | Change view | C | Y |
 | Autopilot | P | X |
+| Look around (cockpit, chase) | move the mouse | |
 | Top-down zoom | mouse wheel | |
 | Select / launch | ↑ ↓, Enter | A |
 | Back to title | Esc | |
 
 Four missions run from a gunnery range to a strike on the whole garrison. Each sortie has
 three gunships; land on the base pad to repair and rearm, and land there again to finish.
+
+Moving the mouse turns the pilot's head in the cockpit, or swings the chase camera around
+the gunship. The view holds while the mouse moves and eases back to straight ahead a
+second after it stops. A locked target that is out of sight shows as an arrow on the
+screen edge. The top-down view marks every enemy (objective targets in amber), rings the
+gunship, and points to the nearest objective when none is on the map.
 
 The game renders into a low-resolution canvas (640 × 360 by default, `--res` to change)
 that is scaled up with nearest-neighbour filtering. That gives the chunky pixel look and
