@@ -62,6 +62,8 @@ about 30 fps.
 
 ### In the browser
 
+Play it at <https://sunsided.github.io/talon-coast/>, rebuilt from `main` on every push.
+
 The same crate builds for the web with [trunk](https://trunkrs.dev). It uses WebGPU where
 the browser has it and falls back to WebGL2:
 

@@ -1,0 +1,62 @@
+name: Pages
+
+# Builds the browser version with trunk and publishes it to GitHub Pages on every push
+# to main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push supersedes a queued one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TRUNK_VERSION: v0.22.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install trunk
+        run: |
+          base="https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}"
+          file="trunk-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLO "$base/$file"
+          curl -fsSLO "$base/$file.sha256"
+          echo "$(cat "$file.sha256")  $file" | sha256sum -c
+          tar -xzf "$file" -C /usr/local/bin trunk
+
+      # The site is served from /<repository>/, not the domain root.
+      - name: Build
+        run: trunk build --release --locked --public-url "/${GITHUB_REPOSITORY#*/}/"
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
