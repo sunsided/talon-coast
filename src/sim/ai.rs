@@ -22,6 +22,7 @@ impl ApplyThinkSystem for ThinkSystem {
     ) {
         if brain.mode == Mode::Player {
             brain.controls = battlefield.player;
+            brain.target = battlefield.player_lock;
         }
     }
 }
