@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 
 use crate::noise::{fbm, value2};
 use crate::render::mesh::{MeshBuilder, Rgba, hex, mix, shade};
-use crate::terrain::{CELL, GRID, Terrain, Zone, smoothstep};
+use crate::terrain::{CELL, GRID, Terrain, Zone};
 
 /// Cells along one edge of a terrain chunk.
 pub const CHUNK_CELLS: usize = 32;
@@ -68,15 +68,14 @@ fn cell(terrain: &Terrain, mesh: &mut MeshBuilder, ix: usize, iz: usize) {
     }
 }
 
-/// Metres that the drawn seabed sinks below its true height in the shallows.
-const SHALLOWS_SINK: f32 = 2.0;
-
-/// Height at which ground of true height `h` is drawn. Shallows sink up to
-/// [`SHALLOWS_SINK`] metres, so flat seabed just under the surface does not fight the
-/// water plane for depth at a distance; ground half a metre above the sea keeps its
-/// height.
-fn shown_height(h: f32) -> f32 {
-    h - SHALLOWS_SINK * smoothstep(0.5, -1.0, h)
+/// Height at which ground of true height `h` is drawn: pushed away from sea level on both
+/// sides, by up to 0.86 m at half a metre above or below, and back to the true height by
+/// three metres. Flat sand and shallows near the waterline would otherwise sit within
+/// centimetres of the water plane, which depth precision cannot separate at a distance.
+/// The bump keeps the ground monotonic, so the shoreline stays where it is.
+#[must_use]
+pub fn shown_height(h: f32) -> f32 {
+    h + 2.0 * h * (-h * h).exp()
 }
 
 /// Colour of the ground at `p` with face normal `n`.
@@ -173,10 +172,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shallows_sink_clear_of_the_water_but_dry_land_stays() {
-        assert!((shown_height(0.5) - 0.5).abs() < 1e-6);
-        assert!((shown_height(30.0) - 30.0).abs() < 1e-6);
-        assert!(shown_height(-0.5) < -1.5, "shallows stay near the surface");
-        assert!((shown_height(-20.0) + 22.0).abs() < 1e-6);
+    fn ground_near_sea_level_is_pushed_clear_of_the_water() {
+        assert!(shown_height(0.0).abs() < 1e-6, "the shoreline stays put");
+        assert!(shown_height(0.3) > 0.8 && shown_height(-0.3) < -0.8);
+        assert!((shown_height(4.0) - 4.0).abs() < 0.01);
+        assert!((shown_height(-20.0) + 20.0).abs() < 0.01);
+        let mut last = f32::MIN;
+        for i in -400..400 {
+            let h = shown_height(f32::from(i16::try_from(i).unwrap()) / 100.0);
+            assert!(h > last, "not monotonic at {i}");
+            last = h;
+        }
     }
 }
