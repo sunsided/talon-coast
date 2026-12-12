@@ -834,9 +834,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d612806026cf40b082ed311bdfa1615bbe1b7e0f695c91223e651247672ce53a"
+checksum = "38de05c7f3aff891ff60251ab115b9c67b6325fac963230e1ae50f531532a109"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -850,9 +850,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-assets"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f146e5e070448be0aca934d8dd8d2a54d2f15dbedfb99a850ba20fc01d443170"
+checksum = "4020551280f02ea6206fa503ecda4ba7a9b30d49179df17ea3fededadd5edc08"
 dependencies = [
  "anyhow",
  "js-sys",
@@ -865,9 +865,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-audio"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02031ba2ef948b1f223e058e05938cb5c619bcb71cd9ec032080b2c4465ebd85"
+checksum = "2a81abd676ca1310b8c8d652f6e5f99e2882b586d433f29aea68a744a401526a"
 dependencies = [
  "anyhow",
  "kira",
@@ -876,9 +876,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-core"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1dc41c8a26085cb94e8a663cdd9af558a19902c29c2b06ff9e28bf9818d175f8"
+checksum = "fe5cbe92beb9c6d8db43f5bde42c27b820601bd1b36c810921b9812444df090d"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -898,18 +898,18 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-ecs"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e9705a9de7061db4442a22b18293b4502a6633cd8ec55339f9804bf5440d3a2"
+checksum = "bbf22e3d589b53d3fbcca97fa9d66997026958ba00cfef0ba23eaf6e39867887"
 dependencies = [
  "sillyecs",
 ]
 
 [[package]]
 name = "game-toolkit-gfx"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f7cacec30fe59503e1f8495b3a578614f1b12a9bf389a19fe1866232c9437aa"
+checksum = "e977981891b133f10cfeaf8201717a7d64913a27b6ea16b2e28d7a180b87f4d1"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -924,9 +924,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-input"
-version = "0.11.5"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61e5e7c86d86942f5bd4028d396755ae30cc5c1dfc312042903888cb05acc8d8"
+checksum = "294929bee9a55fefb4a1d19676e5af9eeaf9f6254690c014bc1f31d268c14f04"
 dependencies = [
  "gilrs",
  "log",
@@ -1637,9 +1637,9 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "8.2.2"
+version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab"
+checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
 dependencies = [
  "bitflags 2.13.2",
  "inotify",
@@ -1652,6 +1652,7 @@ dependencies = [
  "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -2612,9 +2613,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sillyecs"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9c11fde61e1e47f0c86c3cb4386abf6c5b29051185d4c4bfbd71c64ac8176b6"
+checksum = "ee01be10ba4512290761ce007d06df60d6af576966637a4be8cb4041aabdfa35"
 dependencies = [
  "rayon",
  "tracing",
@@ -2623,9 +2624,9 @@ dependencies = [
 
 [[package]]
 name = "sillyecs-build"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef315394a61ff6d07d565a2dc7d04b90b8ffad0ee2cb1260e04bb0e26c0bf132"
+checksum = "517657ce9371ea6e3f6ee346a725dfd7d016e71a8b03b13e935d26f3c2a7a5a7"
 dependencies = [
  "minijinja",
  "serde",
@@ -3889,6 +3890,12 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yazi"
